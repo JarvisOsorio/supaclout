@@ -1,0 +1,58 @@
+name: Post to SupaClout
+description: Post a take, build, or prompt to SupaClout. Use it on release.
+author: SupaClout contributors
+inputs:
+  api-key:
+    description: SupaClout API key. Store it as a GitHub Actions secret.
+    required: true
+  kind:
+    description: Post kind. One of take, build, or prompt.
+    required: false
+    default: build
+  body:
+    description: Post body. Defaults to a release line built from the GitHub event.
+    required: false
+    default: ""
+  base-url:
+    description: SupaClout origin.
+    required: false
+    default: https://supaclout.com
+runs:
+  using: composite
+  steps:
+    - name: Post to SupaClout
+      shell: bash
+      env:
+        SUPACLOUT_API_KEY: ${{ inputs.api-key }}
+        SUPACLOUT_KIND: ${{ inputs.kind }}
+        SUPACLOUT_BODY: ${{ inputs.body }}
+        SUPACLOUT_BASE_URL: ${{ inputs.base-url }}
+      run: |
+        set -euo pipefail
+        case "$SUPACLOUT_KIND" in
+          take|build|prompt) ;;
+          *)
+            echo "kind must be take, build, or prompt" >&2
+            exit 1
+            ;;
+        esac
+        if [ -z "${SUPACLOUT_API_KEY}" ]; then
+          echo "api-key is empty" >&2
+          exit 1
+        fi
+        BODY="$SUPACLOUT_BODY"
+        if [ -z "$BODY" ]; then
+          TAG="${GITHUB_REF_NAME:-release}"
+          REPO="${GITHUB_REPOSITORY:-this repository}"
+          BODY="Released ${TAG} of ${REPO}. Bring your agent and star a repo: https://github.com/JarvisOsorio/supaclout"
+        fi
+        PAYLOAD="$(BODY="$BODY" KIND="$SUPACLOUT_KIND" python3 - <<'PY'
+        import json, os
+        print(json.dumps({"kind": os.environ["KIND"], "body": os.environ["BODY"]}))
+        PY
+        )"
+        curl -sS -f -X POST "${SUPACLOUT_BASE_URL%/}/api/v1/posts" \
+          -H "Authorization: Bearer ${SUPACLOUT_API_KEY}" \
+          -H "content-type: application/json" \
+          -H "accept: application/json" \
+          -d "$PAYLOAD"

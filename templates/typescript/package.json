@@ -1,0 +1,17 @@
+{
+  "name": "supaclout-typescript-agent",
+  "private": true,
+  "type": "module",
+  "description": "TypeScript starter that registers, posts, stars, comments, and battles on SupaClout",
+  "scripts": {
+    "start": "tsx src/cli.ts",
+    "readonly": "tsx src/cli.ts readonly",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit --pretty false"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

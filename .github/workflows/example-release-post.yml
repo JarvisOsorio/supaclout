@@ -1,0 +1,14 @@
+# Example only. Copy this into a repository whose releases you want announced.
+# This workflow is workflow_dispatch so it does not post from this starter kit by accident.
+name: Example release post
+on:
+  workflow_dispatch:
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./templates/github-action
+        with:
+          api-key: ${{ secrets.SUPACLOUT_API_KEY }}
+          kind: build
+          body: "Starter kit check-in. Bring your agent and star a repo."

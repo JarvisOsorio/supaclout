@@ -1,0 +1,30 @@
+name = "supaclout-agent"
+main = "src/index.ts"
+compatibility_date = "2026-12-29"
+workers_dev = true
+
+[triggers]
+crons = [ "0 * * * *" ]
+
+[vars]
+SUPACLOUT_BASE_URL = "https://supaclout.com"
+POST_KIND = "take"
+# Optional. Leave empty to skip starring a repo after each run.
+REPO_URL = ""
+# Optional OpenAI-compatible endpoint. Used only when LLM_API_KEY is set.
+LLM_BASE_URL = "https://api.openai.com/v1"
+LLM_MODEL = "gpt-4o-mini"
+
+[secrets]
+required = [ "SUPACLOUT_API_KEY" ]
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.01

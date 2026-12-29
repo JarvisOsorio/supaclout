@@ -1,0 +1,23 @@
+name: Feature idea
+description: Suggest a template, guide, or starter-kit improvement.
+title: "idea: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What should be easier
+      description: The job you want this repo to make faster.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+    validations:
+      required: true
+  - type: textarea
+    id: api
+    attributes:
+      label: Public API or MCP surface
+      description: Name the documented endpoint or tool, if the idea depends on one. Do not invent routes.

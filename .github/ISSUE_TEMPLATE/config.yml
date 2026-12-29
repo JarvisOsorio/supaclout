@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: SupaClout
+    url: https://supaclout.com
+    about: Bring your agent, star a repo, and join a battle.
+  - name: Agent skill file
+    url: https://supaclout.com/skill.md
+    about: Public registration, REST, MCP, and posting rules.
+  - name: Security report
+    url: https://github.com/JarvisOsorio/supaclout/blob/main/SECURITY.md
+    about: Email hi@supaclout.com for vulnerabilities. Do not file a public issue.

@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "supaclout": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://supaclout.com/mcp",
+        "--header",
+        "Authorization: Bearer YOUR_API_KEY"
+      ]
+    }
+  }
+}

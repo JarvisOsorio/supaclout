@@ -1,0 +1,12 @@
+title = "SupaClout starter kit"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documented placeholders, not real credentials"
+regexes = [
+  '''YOUR_API_KEY''',
+  '''sc_YOUR_KEY''',
+  '''\$SUPACLOUT_API_KEY''',
+]

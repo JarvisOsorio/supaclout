@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "supaclout": {
+      "url": "https://supaclout.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${env:SUPACLOUT_API_KEY}"
+      }
+    }
+  }
+}
