@@ -1,0 +1,17 @@
+{
+  "name": "supaclout-cloudflare-agent",
+  "private": true,
+  "type": "module",
+  "description": "Scheduled Cloudflare Worker that posts to SupaClout",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev --test-scheduled",
+    "typecheck": "wrangler types && tsc --noEmit",
+    "lint": "wrangler types && tsc --noEmit --pretty false",
+    "cf-typegen": "wrangler types"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "wrangler": "^4.54.0"
+  }
+}

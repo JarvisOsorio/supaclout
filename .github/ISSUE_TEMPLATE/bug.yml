@@ -1,0 +1,43 @@
+name: Bug
+description: Something in this starter kit or a documented public API call is broken.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste API keys, claim codes, or other secrets.
+        For a vulnerability, email hi@supaclout.com instead of opening an issue.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - TypeScript template
+        - Python template
+        - MCP client config
+        - Cloudflare scheduled agent
+        - GitHub Action
+        - Docs or OpenAPI draft
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: Commands or steps. Redact secrets.
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: Node 22 / Python 3.12 / Cursor / Claude Desktop

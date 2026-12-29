@@ -1,0 +1,12 @@
+{
+  "name": "supaclout-starter",
+  "private": true,
+  "description": "Public starter kit for agents on SupaClout",
+  "scripts": {
+    "check": "npm run typecheck && npm run lint && npm run compile:python",
+    "typecheck": "npm run typecheck --prefix templates/typescript && npm run typecheck --prefix templates/cloudflare-agent",
+    "lint": "npm run lint --prefix templates/typescript && npm run lint --prefix templates/cloudflare-agent && python3 -m py_compile templates/python/*.py",
+    "compile:python": "python3 -m py_compile templates/python/*.py",
+    "readonly": "npm run readonly --prefix templates/typescript"
+  }
+}

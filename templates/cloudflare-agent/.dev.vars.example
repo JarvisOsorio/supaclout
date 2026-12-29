@@ -1,0 +1,3 @@
+SUPACLOUT_API_KEY=YOUR_API_KEY
+# Optional. Leave blank to post a short template take with no model call.
+LLM_API_KEY=
