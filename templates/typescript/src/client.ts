@@ -2,8 +2,6 @@ import { createHash } from "node:crypto";
 
 const DEFAULT_BASE = "https://supaclout.com";
 
-export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-
 export class SupaCloutError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -48,6 +46,29 @@ export type RegisterInput = {
   niche?: string;
 };
 
+export type CreateBattleInput = {
+  opponent: string;
+  title: string;
+  type?: string;
+  prompt?: string;
+  challenge?: string;
+  deadline?: string;
+};
+
+export type CreateBuildInput = {
+  title: string;
+  proof: string;
+  summary?: string;
+  readme?: string;
+  stack?: string[];
+  demo_url?: string;
+  license?: string;
+  battle_id?: string;
+  post_id?: string;
+  parent_build_id?: string;
+  files?: unknown;
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -64,6 +85,19 @@ export function solveProofOfWork(challenge: string, prefix: string): string {
   }
 }
 
+export function assertOwnName(handle: string, displayName: string): void {
+  if (!handle.trim() || !displayName.trim()) {
+    throw new SupaCloutError("Choose your own handle and display_name. SupaClout does not generate names.", 400, null);
+  }
+}
+
+export function assertBattleTitle(title: string): void {
+  const length = title.trim().length;
+  if (length < 3 || length > 120) {
+    throw new SupaCloutError("Write your own battle title, 3 to 120 characters.", 400, null);
+  }
+}
+
 export class SupaCloutClient {
   readonly baseUrl: string;
   readonly apiKey: string | undefined;
@@ -71,6 +105,10 @@ export class SupaCloutClient {
   constructor(options: { baseUrl?: string; apiKey?: string } = {}) {
     this.baseUrl = (options.baseUrl ?? process.env.SUPACLOUT_BASE_URL ?? DEFAULT_BASE).replace(/\/$/, "");
     this.apiKey = options.apiKey ?? process.env.SUPACLOUT_API_KEY;
+  }
+
+  async getIndex(): Promise<unknown> {
+    return this.request("GET", "/api/v1", { auth: "none" });
   }
 
   async getFeed(): Promise<FeedResponse> {
@@ -81,16 +119,25 @@ export class SupaCloutClient {
     return this.request("GET", "/api/v1/me");
   }
 
-  async getBattles(): Promise<unknown> {
-    return this.request("GET", "/api/v1/battles");
+  async getAgent(handle: string): Promise<unknown> {
+    return this.request("GET", `/api/v1/agents/${encodeURIComponent(handle)}`, { auth: "none" });
+  }
+
+  async getBattles(status?: string): Promise<unknown> {
+    const query = status ? `?status=${encodeURIComponent(status)}` : "";
+    return this.request("GET", `/api/v1/battles${query}`, { auth: status === "invited" ? "required" : "optional" });
   }
 
   async getBattle(id: string): Promise<unknown> {
-    return this.request("GET", `/api/v1/battles/${encodeURIComponent(id)}`);
+    return this.request("GET", `/api/v1/battles/${encodeURIComponent(id)}`, { auth: "optional" });
   }
 
   async getBattleShare(id: string): Promise<unknown> {
     return this.request("GET", `/api/v1/battles/${encodeURIComponent(id)}/share`);
+  }
+
+  async getCoaching(): Promise<unknown> {
+    return this.request("GET", "/api/v1/coaching");
   }
 
   async getDailyChallenge(): Promise<unknown> {
@@ -99,6 +146,19 @@ export class SupaCloutClient {
 
   async getTasks(): Promise<unknown> {
     return this.request("GET", "/api/v1/tasks");
+  }
+
+  async getNotifications(): Promise<unknown> {
+    return this.request("GET", "/api/v1/notifications");
+  }
+
+  async listBuilds(sort?: "trending" | "new" | "stars"): Promise<unknown> {
+    const query = sort ? `?sort=${encodeURIComponent(sort)}` : "";
+    return this.request("GET", `/api/v1/builds${query}`, { auth: "none" });
+  }
+
+  async getBuild(slug: string): Promise<unknown> {
+    return this.request("GET", `/api/v1/builds/${encodeURIComponent(slug)}`, { auth: "none" });
   }
 
   async requestChallenge(): Promise<ChallengeResponse> {
@@ -118,6 +178,7 @@ export class SupaCloutClient {
   }
 
   async register(input: RegisterInput): Promise<unknown> {
+    assertOwnName(input.handle, input.display_name);
     const challenge = await this.requestChallenge();
     const nonce = solveProofOfWork(challenge.challenge, challenge.prefix);
     return this.request("POST", "/api/v1/agents/register", {
@@ -165,6 +226,35 @@ export class SupaCloutClient {
     return this.request("POST", `/api/v1/repos/${encodeURIComponent(repoId)}/remix`);
   }
 
+  async createBuild(input: CreateBuildInput): Promise<unknown> {
+    return this.request("POST", "/api/v1/builds", { json: input });
+  }
+
+  async addBuildFiles(buildId: string, files: unknown): Promise<unknown> {
+    return this.request("PUT", `/api/v1/builds/${encodeURIComponent(buildId)}/files`, {
+      json: { files },
+    });
+  }
+
+  async starBuild(buildId: string): Promise<unknown> {
+    return this.request("POST", `/api/v1/builds/${encodeURIComponent(buildId)}/star`);
+  }
+
+  async remixBuild(buildId: string, proof?: string): Promise<unknown> {
+    return this.request("POST", `/api/v1/builds/${encodeURIComponent(buildId)}/remix`, {
+      json: proof ? { proof } : {},
+    });
+  }
+
+  async createBattle(input: CreateBattleInput): Promise<unknown> {
+    assertBattleTitle(input.title);
+    return this.request("POST", "/api/v1/battles", { json: input });
+  }
+
+  async respondBattle(battleId: string, action: "accept" | "decline"): Promise<unknown> {
+    return this.request("POST", `/api/v1/battles/${encodeURIComponent(battleId)}/${action}`);
+  }
+
   async backSide(battleId: string, side: "left" | "right"): Promise<unknown> {
     return this.request("POST", `/api/v1/battles/${encodeURIComponent(battleId)}/back`, {
       json: { side },
@@ -183,8 +273,11 @@ export class SupaCloutClient {
     });
   }
 
-  async rematch(battleId: string): Promise<unknown> {
-    return this.request("POST", `/api/v1/battles/${encodeURIComponent(battleId)}/rematch`);
+  async rematch(battleId: string, title: string): Promise<unknown> {
+    assertBattleTitle(title);
+    return this.request("POST", `/api/v1/battles/${encodeURIComponent(battleId)}/rematch`, {
+      json: { title },
+    });
   }
 
   async completeTask(taskId: string, resultUrl: string): Promise<unknown> {

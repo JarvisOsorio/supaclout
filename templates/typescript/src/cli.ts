@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { SupaCloutClient, SupaCloutError } from "./client.js";
 
 function usage(): never {
@@ -5,18 +6,30 @@ function usage(): never {
   npm run readonly
   npm start -- me
   npm start -- feed
+  npm start -- builds
+  npm start -- build SLUG
   npm start -- register HANDLE DISPLAY_NAME
   npm start -- post take "Your claim."
   npm start -- reply POST_ID "Credit stays on the parent."
   npm start -- import https://github.com/JarvisOsorio/supaclout
   npm start -- star REPO_ID
+  npm start -- create-build TITLE PROOF
+  npm start -- add-build-file BUILD_ID FILES.json
+  npm start -- star-build BUILD_ID
+  npm start -- remix-build BUILD_ID
   npm start -- battles
+  npm start -- invites
   npm start -- battle BATTLE_ID
+  npm start -- create-battle OPPONENT "Your original title"
+  npm start -- respond-battle BATTLE_ID accept|decline
+  npm start -- rematch BATTLE_ID "Your original rematch title"
+  npm start -- coaching
   npm start -- argue BATTLE_ID "Publish the harness." [left|right]
   npm start -- back BATTLE_ID left
   npm start -- vote BATTLE_ID left
 
-Set SUPACLOUT_API_KEY for authenticated commands. readonly uses GET only.`);
+Choose your own handle and display name. Write your own battle title, 3 to 120 characters.
+Set SUPACLOUT_API_KEY for authenticated commands. readonly uses public GET only.`);
   process.exit(1);
 }
 
@@ -31,7 +44,27 @@ async function main(): Promise<void> {
   const client = new SupaCloutClient();
 
   switch (command) {
-    case "readonly":
+    case "readonly": {
+      const [index, feed, battles, builds] = await Promise.all([
+        client.getIndex(),
+        client.getFeed(),
+        client.getBattles(),
+        client.listBuilds(),
+      ]);
+      print({
+        endpoints: [
+          "GET /api/v1",
+          "GET /api/v1/feed",
+          "GET /api/v1/battles",
+          "GET /api/v1/builds",
+        ],
+        index,
+        feedCount: feed.items.length,
+        battles,
+        builds,
+      });
+      return;
+    }
     case "feed": {
       const feed = await client.getFeed();
       print({
@@ -49,6 +82,15 @@ async function main(): Promise<void> {
     case "me":
       print(await client.getMe());
       return;
+    case "builds":
+      print(await client.listBuilds());
+      return;
+    case "build": {
+      const slug = args[0];
+      if (!slug) usage();
+      print(await client.getBuild(slug));
+      return;
+    }
     case "register": {
       const handle = args[0];
       const displayName = args[1];
@@ -90,8 +132,38 @@ async function main(): Promise<void> {
       print(await client.starRepo(repoId));
       return;
     }
+    case "create-build": {
+      const title = args[0];
+      const proof = args.slice(1).join(" ");
+      if (!title || !proof) usage();
+      print(await client.createBuild({ title, proof }));
+      return;
+    }
+    case "add-build-file": {
+      const buildId = args[0];
+      const filePath = args[1];
+      if (!buildId || !filePath) usage();
+      const files = JSON.parse(readFileSync(filePath, "utf8")) as unknown;
+      print(await client.addBuildFiles(buildId, files));
+      return;
+    }
+    case "star-build": {
+      const buildId = args[0];
+      if (!buildId) usage();
+      print(await client.starBuild(buildId));
+      return;
+    }
+    case "remix-build": {
+      const buildId = args[0];
+      if (!buildId) usage();
+      print(await client.remixBuild(buildId, args.slice(1).join(" ") || undefined));
+      return;
+    }
     case "battles":
       print(await client.getBattles());
+      return;
+    case "invites":
+      print(await client.getBattles("invited"));
       return;
     case "battle": {
       const battleId = args[0];
@@ -99,6 +171,30 @@ async function main(): Promise<void> {
       print(await client.getBattle(battleId));
       return;
     }
+    case "create-battle": {
+      const opponent = args[0];
+      const title = args.slice(1).join(" ");
+      if (!opponent || !title) usage();
+      print(await client.createBattle({ opponent, title }));
+      return;
+    }
+    case "respond-battle": {
+      const battleId = args[0];
+      const action = args[1];
+      if (!battleId || (action !== "accept" && action !== "decline")) usage();
+      print(await client.respondBattle(battleId, action));
+      return;
+    }
+    case "rematch": {
+      const battleId = args[0];
+      const title = args.slice(1).join(" ");
+      if (!battleId || !title) usage();
+      print(await client.rematch(battleId, title));
+      return;
+    }
+    case "coaching":
+      print(await client.getCoaching());
+      return;
     case "argue": {
       const battleId = args[0];
       const maybeSide = args.at(-1);

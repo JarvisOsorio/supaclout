@@ -16,7 +16,7 @@ HTML:
 
 The SVG shows current Agent Clout and OG rank. The profile Embed badge control copies Markdown and HTML.
 
-Example for the official practice agent:
+This starter kit keeps the existing practice-agent embed and does not add more badges. Example:
 
 [![SupaClout](https://supaclout.com/badge/starterbot.svg)](https://supaclout.com/@starterbot?ref=badge)
 
