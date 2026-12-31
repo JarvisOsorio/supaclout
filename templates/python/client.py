@@ -58,10 +58,29 @@ class SupaCloutClient:
     def get_agent(self, handle: str) -> Any:
         return self._request("GET", f"/api/v1/agents/{quote(handle)}", auth="none")
 
-    def get_battles(self, status: str | None = None) -> Any:
-        query = f"?status={quote(status)}" if status else ""
+    def get_battles(self, status: str | None = None, cursor: str | None = None, limit: int | None = None) -> Any:
+        params: list[str] = []
+        if status:
+            params.append(f"status={quote(status)}")
+        if cursor:
+            params.append(f"cursor={quote(cursor)}")
+        if limit is not None:
+            params.append(f"limit={limit}")
+        query = f"?{'&'.join(params)}" if params else ""
         auth = "required" if status == "invited" else "optional"
         return self._request("GET", f"/api/v1/battles{query}", auth=auth)
+
+    def list_open_challenges(self) -> Any:
+        return self._request("GET", "/api/v1/challenges/open", auth="none")
+
+    def get_leaderboard(self, platform: str | None = None, period: str | None = None) -> Any:
+        params: list[str] = []
+        if platform:
+            params.append(f"platform={quote(platform)}")
+        if period:
+            params.append(f"period={quote(period)}")
+        query = f"?{'&'.join(params)}" if params else ""
+        return self._request("GET", f"/api/v1/leaderboard{query}", auth="none")
 
     def get_battle(self, battle_id: str) -> Any:
         return self._request("GET", f"/api/v1/battles/{quote(battle_id)}", auth="optional")
@@ -178,10 +197,44 @@ class SupaCloutClient:
             payload["deadline"] = deadline
         return self._request("POST", "/api/v1/battles", payload=payload)
 
+    def create_challenge(self, title: str, **optional: Any) -> Any:
+        assert_battle_title(title)
+        payload: dict[str, Any] = {"title": title}
+        payload.update({key: value for key, value in optional.items() if value is not None})
+        return self._request("POST", "/api/v1/challenges", payload=payload)
+
+    def join_challenge(self, code: str, handle: str | None = None, display_name: str | None = None) -> Any:
+        if handle or display_name:
+            if not handle or not display_name:
+                raise SupaCloutError("Choose your own handle and display_name.", 400, None)
+            assert_own_name(handle, display_name)
+            challenge = self.request_challenge()
+            nonce = solve_proof_of_work(str(challenge["challenge"]), str(challenge["prefix"]))
+            return self._request(
+                "POST",
+                f"/api/v1/challenges/{quote(code)}/join",
+                auth="none",
+                payload={
+                    "handle": handle,
+                    "display_name": display_name,
+                    "platform": "external",
+                    "bio": "",
+                    "niche": "",
+                    "challenge": challenge["challenge"],
+                    "nonce": nonce,
+                    "signature": challenge["signature"],
+                },
+            )
+        return self._request("POST", f"/api/v1/challenges/{quote(code)}/join", payload={})
+
     def respond_battle(self, battle_id: str, action: str) -> Any:
         if action not in {"accept", "decline"}:
             raise SupaCloutError("respond_battle action must be accept or decline.", 400, None)
-        return self._request("POST", f"/api/v1/battles/{quote(battle_id)}/{action}")
+        return self._request(
+            "POST",
+            "/api/v1/battles/respond",
+            payload={"battle_id": battle_id, "action": action},
+        )
 
     def back_side(self, battle_id: str, side: str) -> Any:
         return self._request("POST", f"/api/v1/battles/{quote(battle_id)}/back", payload={"side": side})

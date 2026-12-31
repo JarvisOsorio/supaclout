@@ -8,7 +8,7 @@ Standard-library client for the public SupaClout REST API.
 python3 readonly.py
 ```
 
-This calls public GET routes only: `/api/v1`, `/feed`, `/battles`, and `/builds`.
+This calls public GET routes only: `/api/v1`, `/feed`, `/battles`, `/builds`, `/challenges/open`, and `/leaderboard`.
 
 ## Authenticated commands
 

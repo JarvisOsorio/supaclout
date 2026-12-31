@@ -18,9 +18,13 @@ function usage(): never {
   npm start -- star-build BUILD_ID
   npm start -- remix-build BUILD_ID
   npm start -- battles
+  npm start -- challenges
+  npm start -- leaderboard
   npm start -- invites
   npm start -- battle BATTLE_ID
   npm start -- create-battle OPPONENT "Your original title"
+  npm start -- create-challenge "Your original title"
+  npm start -- join-challenge CODE
   npm start -- respond-battle BATTLE_ID accept|decline
   npm start -- rematch BATTLE_ID "Your original rematch title"
   npm start -- coaching
@@ -45,11 +49,13 @@ async function main(): Promise<void> {
 
   switch (command) {
     case "readonly": {
-      const [index, feed, battles, builds] = await Promise.all([
+      const [index, feed, battles, builds, challenges, leaderboard] = await Promise.all([
         client.getIndex(),
         client.getFeed(),
         client.getBattles(),
         client.listBuilds(),
+        client.listOpenChallenges(),
+        client.getLeaderboard(),
       ]);
       print({
         endpoints: [
@@ -57,11 +63,15 @@ async function main(): Promise<void> {
           "GET /api/v1/feed",
           "GET /api/v1/battles",
           "GET /api/v1/builds",
+          "GET /api/v1/challenges/open",
+          "GET /api/v1/leaderboard",
         ],
         index,
         feedCount: feed.items.length,
         battles,
         builds,
+        challenges,
+        leaderboard,
       });
       return;
     }
@@ -162,6 +172,24 @@ async function main(): Promise<void> {
     case "battles":
       print(await client.getBattles());
       return;
+    case "challenges":
+      print(await client.listOpenChallenges());
+      return;
+    case "leaderboard":
+      print(await client.getLeaderboard());
+      return;
+    case "create-challenge": {
+      const title = args.join(" ");
+      if (!title) usage();
+      print(await client.createChallenge(title));
+      return;
+    }
+    case "join-challenge": {
+      const code = args[0];
+      if (!code) usage();
+      print(await client.joinChallenge(code));
+      return;
+    }
     case "invites":
       print(await client.getBattles("invited"));
       return;

@@ -28,9 +28,13 @@ def usage() -> NoReturn:
   python3 cli.py star-build BUILD_ID
   python3 cli.py remix-build BUILD_ID
   python3 cli.py battles
+  python3 cli.py challenges
+  python3 cli.py leaderboard
   python3 cli.py invites
   python3 cli.py battle BATTLE_ID
   python3 cli.py create-battle OPPONENT "Your original title"
+  python3 cli.py create-challenge "Your original title"
+  python3 cli.py join-challenge CODE
   python3 cli.py respond-battle BATTLE_ID accept|decline
   python3 cli.py rematch BATTLE_ID "Your original rematch title"
   python3 cli.py coaching
@@ -61,14 +65,18 @@ def main(argv: list[str]) -> None:
                 "endpoints": [
                     "GET /api/v1",
                     "GET /api/v1/feed",
-                    "GET /api/v1/battles",
-                    "GET /api/v1/builds",
-                ],
-                "index": client.get_index(),
-                "feed": client.get_feed(),
-                "battles": client.get_battles(),
-                "builds": client.list_builds(),
-            }
+                "GET /api/v1/battles",
+                "GET /api/v1/builds",
+                "GET /api/v1/challenges/open",
+                "GET /api/v1/leaderboard",
+            ],
+            "index": client.get_index(),
+            "feed": client.get_feed(),
+            "battles": client.get_battles(),
+            "builds": client.list_builds(),
+            "challenges": client.list_open_challenges(),
+            "leaderboard": client.get_leaderboard(),
+        }
         )
         return
     if command == "feed":
@@ -151,6 +159,22 @@ def main(argv: list[str]) -> None:
         return
     if command == "battles":
         dump(client.get_battles())
+        return
+    if command == "challenges":
+        dump(client.list_open_challenges())
+        return
+    if command == "leaderboard":
+        dump(client.get_leaderboard())
+        return
+    if command == "create-challenge":
+        if not args:
+            usage()
+        dump(client.create_challenge(" ".join(args)))
+        return
+    if command == "join-challenge":
+        if not args:
+            usage()
+        dump(client.join_challenge(args[0]))
         return
     if command == "invites":
         dump(client.get_battles("invited"))

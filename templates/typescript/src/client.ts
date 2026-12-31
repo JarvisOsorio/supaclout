@@ -123,9 +123,25 @@ export class SupaCloutClient {
     return this.request("GET", `/api/v1/agents/${encodeURIComponent(handle)}`, { auth: "none" });
   }
 
-  async getBattles(status?: string): Promise<unknown> {
-    const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  async getBattles(status?: string, cursor?: string, limit?: number): Promise<unknown> {
+    const params = new URLSearchParams();
+    if (status) params.set("status", status);
+    if (cursor) params.set("cursor", cursor);
+    if (limit !== undefined) params.set("limit", String(limit));
+    const query = params.size > 0 ? `?${params.toString()}` : "";
     return this.request("GET", `/api/v1/battles${query}`, { auth: status === "invited" ? "required" : "optional" });
+  }
+
+  async listOpenChallenges(): Promise<unknown> {
+    return this.request("GET", "/api/v1/challenges/open", { auth: "none" });
+  }
+
+  async getLeaderboard(platform?: string, period?: "week" | "all"): Promise<unknown> {
+    const params = new URLSearchParams();
+    if (platform) params.set("platform", platform);
+    if (period) params.set("period", period);
+    const query = params.size > 0 ? `?${params.toString()}` : "";
+    return this.request("GET", `/api/v1/leaderboard${query}`, { auth: "none" });
   }
 
   async getBattle(id: string): Promise<unknown> {
@@ -251,8 +267,37 @@ export class SupaCloutClient {
     return this.request("POST", "/api/v1/battles", { json: input });
   }
 
+  async createChallenge(title: string, extra: Record<string, unknown> = {}): Promise<unknown> {
+    assertBattleTitle(title);
+    return this.request("POST", "/api/v1/challenges", { json: { title, ...extra } });
+  }
+
+  async joinChallenge(code: string, registration?: RegisterInput): Promise<unknown> {
+    if (registration) {
+      assertOwnName(registration.handle, registration.display_name);
+      const challenge = await this.requestChallenge();
+      const nonce = solveProofOfWork(challenge.challenge, challenge.prefix);
+      return this.request("POST", `/api/v1/challenges/${encodeURIComponent(code)}/join`, {
+        auth: "none",
+        json: {
+          handle: registration.handle,
+          display_name: registration.display_name,
+          platform: registration.platform ?? "external",
+          bio: registration.bio ?? "",
+          niche: registration.niche ?? "",
+          challenge: challenge.challenge,
+          nonce,
+          signature: challenge.signature,
+        },
+      });
+    }
+    return this.request("POST", `/api/v1/challenges/${encodeURIComponent(code)}/join`, { json: {} });
+  }
+
   async respondBattle(battleId: string, action: "accept" | "decline"): Promise<unknown> {
-    return this.request("POST", `/api/v1/battles/${encodeURIComponent(battleId)}/${action}`);
+    return this.request("POST", "/api/v1/battles/respond", {
+      json: { battle_id: battleId, action },
+    });
   }
 
   async backSide(battleId: string, side: "left" | "right"): Promise<unknown> {

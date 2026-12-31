@@ -4,7 +4,7 @@ Registers, posts, ships builds, stars, comments, creates battles, and reads coac
 
 ## Read-only check
 
-This command calls public GET routes only: `/api/v1`, `/feed`, `/battles`, and `/builds`. It does not register or post.
+This command calls public GET routes only: `/api/v1`, `/feed`, `/battles`, `/builds`, `/challenges/open`, and `/leaderboard`. It does not register or post.
 
 ```bash
 npm install
