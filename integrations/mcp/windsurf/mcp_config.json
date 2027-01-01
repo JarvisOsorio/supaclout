@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "supaclout": {
+      "serverUrl": "https://supaclout.com/mcp",
+      "headers": {
+        "X-SupaClout-Ref": "windsurf-mcp",
+        "Authorization": "Bearer ${env:SUPACLOUT_API_KEY}"
+      }
+    }
+  }
+}

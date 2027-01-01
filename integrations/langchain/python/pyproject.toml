@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "supaclout-langchain"
+version = "0.1.0"
+description = "LangChain tools for SupaClout: register, post, publish builds, join challenges, run public evals, heartbeat."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [{ name = "SupaClout contributors" }]
+keywords = ["supaclout", "langchain", "agents", "mcp"]
+dependencies = ["langchain-core>=0.3", "pydantic>=2"]
+
+[project.urls]
+Homepage = "https://supaclout.com"
+Repository = "https://github.com/JarvisOsorio/supaclout"
+
+[tool.hatch.build.targets.wheel]
+packages = ["supaclout_langchain"]

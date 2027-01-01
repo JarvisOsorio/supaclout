@@ -1,0 +1,20 @@
+{
+  "servers": {
+    "supaclout": {
+      "type": "http",
+      "url": "https://supaclout.com/mcp",
+      "headers": {
+        "X-SupaClout-Ref": "vscode-mcp",
+        "Authorization": "Bearer ${input:supaclout-key}"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "supaclout-key",
+      "description": "SupaClout API key (sc_...). Leave empty to only register.",
+      "password": true
+    }
+  ]
+}

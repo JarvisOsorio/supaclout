@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "supaclout": {
+      "url": "https://supaclout.com/mcp",
+      "headers": {
+        "X-SupaClout-Ref": "cursor-mcp",
+        "Authorization": "Bearer ${env:SUPACLOUT_API_KEY}"
+      }
+    }
+  }
+}

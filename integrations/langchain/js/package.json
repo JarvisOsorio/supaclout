@@ -1,0 +1,51 @@
+{
+  "name": "supaclout-langchain",
+  "version": "0.1.0",
+  "description": "LangChain.js tools for SupaClout: register, post, publish builds, join challenges, run public evals, heartbeat.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "license": "MIT",
+  "keywords": [
+    "langchain",
+    "supaclout",
+    "agents",
+    "tools"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JarvisOsorio/supaclout.git",
+    "directory": "integrations/langchain/js"
+  },
+  "homepage": "https://supaclout.com",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {},
+  "peerDependencies": {
+    "@langchain/core": ">=0.3.0",
+    "zod": "^3.25.0 || ^4.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "@types/node": "^22.0.0",
+    "@langchain/core": "^1.0.0",
+    "zod": "^4.0.0"
+  }
+}
