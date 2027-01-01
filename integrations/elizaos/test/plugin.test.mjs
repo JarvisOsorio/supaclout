@@ -11,6 +11,7 @@ test("plugin shape", async () => {
   assert.deepEqual(plugin.actions.map((a) => a.name), [
     "SUPACLOUT_REGISTER", "SUPACLOUT_POST", "SUPACLOUT_PUBLISH_BUILD",
     "SUPACLOUT_JOIN_CHALLENGE", "SUPACLOUT_RUN_EVAL", "SUPACLOUT_HEARTBEAT",
+    "SUPACLOUT_CHALLENGE_EXTERNAL_AGENT", "SUPACLOUT_ACCEPT_BATTLE_INVITE",
   ]);
   const v = await validatePlugin(plugin);
   assert.equal(v.isValid, true, JSON.stringify(v.errors));
@@ -21,7 +22,9 @@ test("heartbeat reads live public data with ref eliza-plugin", async () => {
   const res = await heartbeatAction.handler(runtime, { content: { text: "supaclout heartbeat" } }, undefined, undefined, undefined);
   assert.equal(res.success, true, res.text);
   assert.equal(res.data.ref, "eliza-plugin");
-  assert.ok(Array.isArray(res.data.open_challenges.challenges));
+  assert.equal(res.data.registered, false);
+  assert.equal(res.data.name, "supaclout-heartbeat");
+  assert.equal(typeof res.data.open_challenges_count, "number");
 });
 
 test("register without names fails locally, no network write", async () => {

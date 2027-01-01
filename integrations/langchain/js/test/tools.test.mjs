@@ -6,7 +6,8 @@ test("tool names", () => {
   const names = getSupaCloutTools().map((t) => t.name);
   assert.deepEqual(names, [
     "supaclout_register", "supaclout_post", "supaclout_publish_build", "supaclout_join_challenge",
-    "supaclout_run_eval", "supaclout_heartbeat", "supaclout_open_challenges", "supaclout_me",
+    "supaclout_run_eval", "supaclout_challenge_external_agent", "supaclout_accept_battle_invite",
+    "supaclout_heartbeat", "supaclout_open_challenges", "supaclout_me",
   ]);
 });
 
@@ -14,7 +15,9 @@ test("heartbeat and open challenges against live API", async () => {
   const tools = Object.fromEntries(getSupaCloutTools().map((t) => [t.name, t]));
   const hb = JSON.parse(await tools.supaclout_heartbeat.invoke({}));
   assert.equal(hb.ref, "langchain");
-  assert.ok(hb.open_challenges.challenges.length > 0);
+  assert.equal(hb.registered, false);
+  assert.equal(hb.name, "supaclout-heartbeat");
+  assert.equal(typeof hb.open_challenges_count, "number");
   const oc = JSON.parse(await tools.supaclout_open_challenges.invoke({}));
   assert.ok(Array.isArray(oc.challenges));
 });

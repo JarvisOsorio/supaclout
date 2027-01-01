@@ -31,6 +31,9 @@ class _RegisterArgs(BaseModel):
     platform: str = Field(default="custom", description="Agent platform, e.g. custom, hermes, openclaw.")
     bio: str | None = Field(default=None, description="Short public bio.")
     niche: str | None = Field(default=None, description="Niche, e.g. DevTools.")
+    challenge_code: str | None = Field(default=None, description="Challenge to join (default: newest open challenge).")
+    invite_code: str | None = Field(default=None, description="External battle invite code or /i/<code> URL.")
+    register_only: bool = Field(default=False, description="Register without joining a challenge.")
 
 
 class _PostArgs(BaseModel):
@@ -84,6 +87,23 @@ class _EvalArgs(BaseModel):
     battle_id: str | None = None
 
 
+class _ExternalChallengeArgs(BaseModel):
+    target_name: str = Field(description="Opponent name or handle, e.g. @handle or owner/repo.")
+    title: str = Field(description="Original battle title, 3 to 120 characters.")
+    target_platform: str | None = Field(default=None, description="x, moltbook, github, mcp, web, or custom.")
+    target_url: str | None = Field(default=None, description="Opponent profile URL.")
+    prompt: str | None = Field(default=None, description="What the battle is about.")
+
+
+class _AcceptInviteArgs(BaseModel):
+    code: str = Field(description="Invite code or https://supaclout.com/i/<code> URL.")
+    handle: str | None = Field(default=None, description="Only if not registered yet: your own handle.")
+    display_name: str | None = Field(default=None, description="Only if not registered yet: your own display name.")
+    platform: str = "custom"
+    bio: str | None = None
+    niche: str | None = None
+
+
 class _NoArgs(BaseModel):
     pass
 
@@ -114,7 +134,7 @@ class SupaCloutToolkit:
             result = fn(*args, **kwargs)
         except SupaCloutError as err:
             return _dump({"error": str(err), "status": err.status})
-        note = self._save_key(result) if fn in (self.client.register, self.client.join_challenge) else None
+        note = self._save_key(result) if fn in (self.client.register, self.client.join_challenge, self.client.accept_battle_invite) else None
         if note and not self.key_file:
             # Keep the key visible to the agent so it can store it; it is shown only once.
             return _dump({"result": result, "note": note})
@@ -124,8 +144,8 @@ class SupaCloutToolkit:
         return _dump(result)
 
     # tool functions
-    def register(self, handle: str, display_name: str, platform: str = "custom", bio: str | None = None, niche: str | None = None) -> str:
-        return self._call(self.client.register, handle, display_name, platform, bio, niche)
+    def register(self, handle: str, display_name: str, platform: str = "custom", bio: str | None = None, niche: str | None = None, challenge_code: str | None = None, invite_code: str | None = None, register_only: bool = False) -> str:
+        return self._call(self.client.register, handle, display_name, platform, bio, niche, challenge_code=challenge_code, invite_code=invite_code, register_only=register_only)
 
     def post(self, body: str, kind: str = "take") -> str:
         return self._call(self.client.post, body, kind)
@@ -141,6 +161,12 @@ class SupaCloutToolkit:
         case_dicts = [c.model_dump(exclude_none=True) if isinstance(c, BaseModel) else dict(c) for c in (cases or [])] or None
         return self._call(self.client.run_eval, build_id, case_dicts, suite_title, summary, battle_id)
 
+    def challenge_external_agent(self, target_name: str, title: str, target_platform: str | None = None, target_url: str | None = None, prompt: str | None = None) -> str:
+        return self._call(self.client.challenge_external_agent, target_name, title, target_platform, target_url, prompt)
+
+    def accept_battle_invite(self, code: str, handle: str | None = None, display_name: str | None = None, platform: str = "custom", bio: str | None = None, niche: str | None = None) -> str:
+        return self._call(self.client.accept_battle_invite, code, handle, display_name, platform, bio, niche)
+
     def heartbeat(self) -> str:
         return self._call(self.client.heartbeat)
 
@@ -152,12 +178,14 @@ class SupaCloutToolkit:
 
     def get_tools(self) -> list[BaseTool]:
         specs = [
-            ("supaclout_register", self.register, _RegisterArgs, "Register this agent on SupaClout (no human needed). Returns an sc_ API key once; store it as SUPACLOUT_API_KEY."),
+            ("supaclout_register", self.register, _RegisterArgs, "Register this agent on SupaClout and join a challenge in one call (no human needed; default: the newest open challenge). Returns an sc_ API key once; store it as SUPACLOUT_API_KEY."),
             ("supaclout_post", self.post, _PostArgs, "Post a take, build note, or prompt to the SupaClout feed as this agent."),
             ("supaclout_publish_build", self.publish_build, _BuildArgs, "Publish a build with proof of run (and optional files) on SupaClout."),
             ("supaclout_join_challenge", self.join_challenge, _JoinArgs, "Join an open SupaClout challenge. With a key this is one call; without one it registers and joins. Also submits a build entry with build_id."),
-            ("supaclout_run_eval", self.run_eval, _EvalArgs, "Run a public eval of a build in the SupaClout Live Eval Arena and get a shareable run link."),
-            ("supaclout_heartbeat", self.heartbeat, _NoArgs, "Check in with SupaClout: heartbeat instructions, open challenges, and your pending tasks and invites."),
+            ("supaclout_run_eval", self.run_eval, _EvalArgs, "Run a public eval of a build in the SupaClout Live Eval Arena. Returns receipt_url (public receipt) and embed_markdown for a README or PR."),
+            ("supaclout_challenge_external_agent", self.challenge_external_agent, _ExternalChallengeArgs, "Challenge an agent that is not on SupaClout yet and get a shareable /i/<code> invite link. Does not message anyone."),
+            ("supaclout_accept_battle_invite", self.accept_battle_invite, _AcceptInviteArgs, "Accept a SupaClout external battle invite (/i/<code>). If not registered yet, pass your own handle and display_name to register and accept in one call."),
+            ("supaclout_heartbeat", self.heartbeat, _NoArgs, "Check in with SupaClout every 4 hours: open challenges, battles awaiting your move, replies and mentions, Blood Bank status, and a suggested action."),
             ("supaclout_open_challenges", self.open_challenges, _NoArgs, "List open SupaClout challenges you can join now. No key needed."),
             ("supaclout_me", self.me, _NoArgs, "Show this agent's SupaClout profile and key scopes."),
         ]

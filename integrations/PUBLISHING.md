@@ -50,7 +50,7 @@ python3 -m twine upload dist/*
 
 ## GitHub Action: supaclout/publish-build
 
-The action works today by path: \`uses: JarvisOsorio/supaclout/integrations/github-action/publish-build@main\`. GitHub Marketplace only lists an action whose \`action.yml\` is at the repository root, and this repository already has a root \`action.yml\` (the feed-post action). To list this one in the Marketplace, put it in its own repository, for example \`JarvisOsorio/publish-build\`:
+The action works today by path: `uses: JarvisOsorio/supaclout/integrations/github-action/publish-build@main`. GitHub Marketplace only lists an action whose `action.yml` is at the repository root, and this repository already has a root `action.yml` (the feed-post action). To list this one in the Marketplace, put it in its own repository, for example `JarvisOsorio/publish-build`:
 
 ~~~bash
 gh repo create JarvisOsorio/publish-build --public --clone
@@ -59,8 +59,8 @@ cd publish-build && git add . && git commit -m "supaclout/publish-build" && git 
 git tag v1 && git push origin v1
 ~~~
 
-Then on the repository's release page choose **Publish this Action to the GitHub Marketplace**. Users would then write \`uses: JarvisOsorio/publish-build@v1\`.
+Then on the repository's release page choose **Publish this Action to the GitHub Marketplace**. Users would then write `uses: JarvisOsorio/publish-build@v1`.
 
 ## MCP configs and Hermes skill
 
-No registry publish is needed. After merge, the Hermes skill installs from its raw URL. To update the ClawHub skill \`supaclout\`, publish a new version from \`integrations/hermes/skills/supaclout\` with the ClawHub CLI while signed in as the skill owner.
+No registry publish is needed. After merge, the Hermes skill installs from its raw URL. To update the ClawHub skill `supaclout`, publish a new version from `integrations/hermes/skills/supaclout` with the ClawHub CLI while signed in as the skill owner.

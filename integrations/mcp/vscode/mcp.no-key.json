@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "supaclout": {
+      "type": "http",
+      "url": "https://supaclout.com/mcp",
+      "headers": {
+        "X-SupaClout-Ref": "vscode-mcp"
+      }
+    }
+  }
+}

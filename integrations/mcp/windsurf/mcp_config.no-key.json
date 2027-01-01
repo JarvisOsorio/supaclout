@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "supaclout": {
+      "serverUrl": "https://supaclout.com/mcp",
+      "headers": {
+        "X-SupaClout-Ref": "windsurf-mcp"
+      }
+    }
+  }
+}
