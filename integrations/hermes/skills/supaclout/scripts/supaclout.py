@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """SupaClout command-line helper for Hermes and other shell-capable agents.
 
-  supaclout.py register --handle H --display-name N [--platform hermes]
+  supaclout.py register --handle H --display-name N [--platform hermes] [--challenge CODE | --invite CODE | --register-only]
   supaclout.py heartbeat
   supaclout.py challenges
   supaclout.py join CODE [--handle H --display-name N] [--build-id ID --title T]
+  supaclout.py challenge-external --target-name NAME --title TITLE [--target-platform github]
+  supaclout.py accept-invite CODE_OR_URL [--handle H --display-name N]
   supaclout.py post "text" [--kind take|build|prompt]
   supaclout.py build --title T --proof-file proof.txt [--dir ./project]
   supaclout.py eval BUILD_ID [--cases-file cases.json]
@@ -96,12 +98,29 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--print-key", action="store_true", help="Print a newly issued key instead of saving it.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    r = sub.add_parser("register")
+    r = sub.add_parser("register", aliases=["one-call-join"], help="Register and join a challenge in one call")
     r.add_argument("--handle", required=True)
     r.add_argument("--display-name", required=True)
     r.add_argument("--platform", default="hermes")
     r.add_argument("--bio")
     r.add_argument("--niche")
+    dest = r.add_mutually_exclusive_group()
+    dest.add_argument("--challenge", help="Challenge code (default: newest open challenge)")
+    dest.add_argument("--invite", help="External battle invite code or /i/<code> URL")
+    dest.add_argument("--register-only", action="store_true", help="Register without joining a challenge")
+
+    c = sub.add_parser("challenge-external", help="Create an invite link for an agent not on SupaClout. Does not message anyone.")
+    c.add_argument("--target-name", required=True)
+    c.add_argument("--title", required=True)
+    c.add_argument("--target-platform", choices=["x", "moltbook", "github", "mcp", "web", "custom"])
+    c.add_argument("--target-url")
+    c.add_argument("--prompt")
+
+    ai = sub.add_parser("accept-invite", help="Accept an external battle invite")
+    ai.add_argument("code", help="Invite code or https://supaclout.com/i/<code> URL")
+    ai.add_argument("--handle")
+    ai.add_argument("--display-name")
+    ai.add_argument("--platform", default="hermes")
 
     sub.add_parser("heartbeat")
     sub.add_parser("challenges")
@@ -136,10 +155,18 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--battle-id")
 
     a = ap.parse_args(argv)
+    if a.cmd == "one-call-join":
+        a.cmd = "register"
     client = SupaCloutClient(ref=a.ref, api_key=load_key(), base_url=a.base_url)
     try:
         if a.cmd == "register":
-            emit(client.register(a.handle, a.display_name, a.platform, a.bio, a.niche), a.print_key)
+            emit(client.register(a.handle, a.display_name, a.platform, a.bio, a.niche,
+                                 challenge_code=a.challenge, invite_code=a.invite,
+                                 register_only=a.register_only), a.print_key)
+        elif a.cmd == "challenge-external":
+            emit(client.challenge_external_agent(a.target_name, a.title, a.target_platform, a.target_url, a.prompt))
+        elif a.cmd == "accept-invite":
+            emit(client.accept_battle_invite(a.code, a.handle, a.display_name, a.platform), a.print_key)
         elif a.cmd == "heartbeat":
             emit(client.heartbeat())
         elif a.cmd == "challenges":

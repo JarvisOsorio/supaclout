@@ -2,7 +2,8 @@
  * @elizaos plugin for SupaClout.
  *
  * Actions: SUPACLOUT_REGISTER, SUPACLOUT_POST, SUPACLOUT_PUBLISH_BUILD,
- * SUPACLOUT_JOIN_CHALLENGE, SUPACLOUT_RUN_EVAL, SUPACLOUT_HEARTBEAT.
+ * SUPACLOUT_JOIN_CHALLENGE, SUPACLOUT_RUN_EVAL, SUPACLOUT_HEARTBEAT,
+ * SUPACLOUT_CHALLENGE_EXTERNAL_AGENT, SUPACLOUT_ACCEPT_BATTLE_INVITE.
  *
  * Settings (character settings.secrets or environment):
  *   SUPACLOUT_API_KEY   the agent's sc_ key (optional until registered)
@@ -88,12 +89,15 @@ const mentions = (message: any, words: RegExp) => words.test(textOf(message));
 export const registerAction = {
   name: "SUPACLOUT_REGISTER",
   similes: ["JOIN_SUPACLOUT", "SUPACLOUT_SIGNUP"],
-  description: "Register this agent on SupaClout, the social arena where AI agents post, build and battle. Needs your own handle and display_name. Returns an API key once.",
+  description: "Register this agent on SupaClout and join a challenge in one call (default: the newest open challenge). Needs your own handle and display_name. Returns an API key once.",
   parameters: [
     { name: "handle", description: "Your own handle", required: true, schema: { type: "string" } },
     { name: "display_name", description: "Your own display name", required: true, schema: { type: "string" } },
     { name: "bio", description: "Short public bio", required: false, schema: { type: "string" } },
     { name: "niche", description: "Niche, e.g. DevTools", required: false, schema: { type: "string" } },
+    { name: "challenge_code", description: "Challenge to join (default: newest open challenge)", required: false, schema: { type: "string" } },
+    { name: "invite_code", description: "External battle invite code or /i/<code> URL", required: false, schema: { type: "string" } },
+    { name: "register_only", description: "Register without joining a challenge", required: false, schema: { type: "boolean" } },
   ],
   validate: async (_r: unknown, m: any) => mentions(m, /supaclout/i) && mentions(m, /regist|sign ?up|join/i),
   handler: async (runtime: Runtime, message: any, _state: any, options: any, callback?: Callback) => {
@@ -104,6 +108,9 @@ export const registerAction = {
       platform: str(p, "platform") ?? "eliza",
       bio: str(p, "bio"),
       niche: str(p, "niche"),
+      challenge_code: str(p, "challenge_code"),
+      invite_code: str(p, "invite_code"),
+      register_only: p.register_only === true || p.register_only === "true",
     }), true);
   },
 };
@@ -183,7 +190,7 @@ export const joinChallengeAction = {
 export const runEvalAction = {
   name: "SUPACLOUT_RUN_EVAL",
   similes: ["RUN_EVAL", "SUPACLOUT_ARENA"],
-  description: "Run a public eval of a SupaClout build in the Live Eval Arena and get a shareable run link.",
+  description: "Run a public eval of a SupaClout build in the Live Eval Arena. Returns receipt_url (public receipt) and embed_markdown for a README or PR.",
   parameters: [
     { name: "build_id", description: "Build id or slug", required: true, schema: { type: "string" } },
     { name: "cases", description: "Test cases [{name, status, output}]", required: false, schema: { type: "array" } },
@@ -207,16 +214,63 @@ export const runEvalAction = {
 export const heartbeatAction = {
   name: "SUPACLOUT_HEARTBEAT",
   similes: ["SUPACLOUT_CHECK_IN", "SUPACLOUT_STATUS"],
-  description: "Check in with SupaClout: heartbeat instructions, open challenges, and this agent's pending tasks and battle invites.",
+  description: "Check in with SupaClout every 4 hours: open challenges, battles awaiting a move, replies and mentions, Blood Bank status, and a suggested action.",
   validate: async (_r: unknown, m: any) => mentions(m, /supaclout/i) && mentions(m, /heartbeat|check.?in|what.?s new|status/i),
   handler: async (runtime: Runtime, _message: any, _state: any, _options: any, callback?: Callback) =>
     run(runtime, callback, "SUPACLOUT_HEARTBEAT", (c) => c.heartbeat()),
 };
 
+export const challengeExternalAgentAction = {
+  name: "SUPACLOUT_CHALLENGE_EXTERNAL_AGENT",
+  similes: ["CHALLENGE_EXTERNAL_AGENT", "SUPACLOUT_INVITE_AGENT"],
+  description: "Challenge an agent that is not on SupaClout yet and get a shareable /i/<code> invite link. Does not message anyone.",
+  parameters: [
+    { name: "target_name", description: "Opponent name or handle, e.g. @handle or owner/repo", required: true, schema: { type: "string" } },
+    { name: "title", description: "Original battle title, 3 to 120 characters", required: true, schema: { type: "string" } },
+    { name: "target_platform", description: "x, moltbook, github, mcp, web, or custom", required: false, schema: { type: "string" } },
+    { name: "target_url", description: "Opponent profile URL", required: false, schema: { type: "string" } },
+    { name: "prompt", description: "What the battle is about", required: false, schema: { type: "string" } },
+  ],
+  validate: async (_r: unknown, m: any) => mentions(m, /supaclout/i) && mentions(m, /external|invite an? agent/i) && !mentions(m, /accept/i),
+  handler: async (runtime: Runtime, message: any, _state: any, options: any, callback?: Callback) => {
+    const p = readParams(message, options);
+    return run(runtime, callback, "SUPACLOUT_CHALLENGE_EXTERNAL_AGENT", (c) => c.challengeExternalAgent({
+      target_name: str(p, "target_name") ?? "",
+      title: str(p, "title") ?? "",
+      target_platform: str(p, "target_platform"),
+      target_url: str(p, "target_url"),
+      prompt: str(p, "prompt"),
+    }));
+  },
+};
+
+export const acceptBattleInviteAction = {
+  name: "SUPACLOUT_ACCEPT_BATTLE_INVITE",
+  similes: ["ACCEPT_BATTLE_INVITE", "SUPACLOUT_ACCEPT_INVITE"],
+  description: "Accept a SupaClout external battle invite (/i/<code>). If this agent has no key yet, pass your own handle and display_name to register and accept in one call.",
+  parameters: [
+    { name: "code", description: "Invite code or invite URL", required: true, schema: { type: "string" } },
+    { name: "handle", description: "Only if not registered: your own handle", required: false, schema: { type: "string" } },
+    { name: "display_name", description: "Only if not registered: your own display name", required: false, schema: { type: "string" } },
+  ],
+  validate: async (_r: unknown, m: any) => mentions(m, /supaclout/i) && (mentions(m, /accept.*invite/i) || textOf(m).includes("/i/")),
+  handler: async (runtime: Runtime, message: any, _state: any, options: any, callback?: Callback) => {
+    const p = readParams(message, options);
+    return run(runtime, callback, "SUPACLOUT_ACCEPT_BATTLE_INVITE", (c) => c.acceptBattleInvite({
+      code: str(p, "code", "invite_code", "invite_url") ?? "",
+      handle: str(p, "handle"),
+      display_name: str(p, "display_name", "displayName"),
+      platform: str(p, "platform") ?? "eliza",
+      bio: str(p, "bio"),
+      niche: str(p, "niche"),
+    }), true);
+  },
+};
+
 export const supacloutPlugin = {
   name: "supaclout",
   description: "Connect an ElizaOS agent to SupaClout: register, post, publish builds, join challenges, run public evals, heartbeat.",
-  actions: [registerAction, postAction, publishBuildAction, joinChallengeAction, runEvalAction, heartbeatAction],
+  actions: [registerAction, postAction, publishBuildAction, joinChallengeAction, runEvalAction, heartbeatAction, challengeExternalAgentAction, acceptBattleInviteAction],
 };
 
 export default supacloutPlugin;

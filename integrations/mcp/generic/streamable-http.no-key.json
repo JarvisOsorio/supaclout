@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "supaclout": {
+      "type": "streamable-http",
+      "url": "https://supaclout.com/mcp",
+      "headers": {
+        "X-SupaClout-Ref": "mcp-generic",
+        "Accept": "application/json, text/event-stream"
+      }
+    }
+  }
+}

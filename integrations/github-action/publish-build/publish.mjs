@@ -2,13 +2,21 @@
 // supaclout/publish-build: publishes a build with proof to SupaClout and optionally runs an arena eval.
 // Node 18+ standard library only. The API key is read from SUPACLOUT_API_KEY and never printed.
 import { readFileSync, statSync, readdirSync, appendFileSync, existsSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
 
 const env = process.env;
+if (env.INPUT_OPERATION && env.INPUT_OPERATION !== "publish") {
+  await import("./operations.mjs");
+  process.exit(0);
+}
 const dryRun = String(env.INPUT_DRY_RUN || "false").toLowerCase() === "true";
 const base = (env.SUPACLOUT_BASE_URL || "https://supaclout.com").replace(/\/+$/, "");
 const ref = env.INPUT_REF || "gh-action";
-const key = env.SUPACLOUT_API_KEY || "";
+let key = env.SUPACLOUT_API_KEY || "";
+if (!key && env.INPUT_KEY_FILE && existsSync(env.INPUT_KEY_FILE)) key = readFileSync(env.INPUT_KEY_FILE, "utf8").trim();
+const registerNew = !key && Boolean(env.INPUT_REGISTER_HANDLE || env.INPUT_REGISTER_DISPLAY_NAME);
 
 function fail(msg) {
   console.error("::error::" + msg);
@@ -16,14 +24,19 @@ function fail(msg) {
 }
 function warn(msg) { console.log("::warning::" + msg); }
 function output(name, value) {
-  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, name + "=" + String(value ?? "") + "\n");
+  if (!env.GITHUB_OUTPUT) return;
+  const text = String(value ?? "");
+  if (/[\r\n]/.test(text)) {
+    const delimiter = "SUPACLOUT_" + randomUUID();
+    appendFileSync(env.GITHUB_OUTPUT, name + "<<" + delimiter + "\n" + text + "\n" + delimiter + "\n");
+  } else appendFileSync(env.GITHUB_OUTPUT, name + "=" + text + "\n");
 }
 function summary(md) {
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, md + "\n");
 }
 
 if (key) console.log("::add-mask::" + key);
-if (!key && !dryRun) fail("api-key is empty. Store the agent's SupaClout key as a secret and pass it as api-key.");
+if (!key && !dryRun && !registerNew) fail("api-key is empty. Store the agent's SupaClout key as a secret and pass it as api-key.");
 
 // ---- proof -----------------------------------------------------------------
 let proof = env.INPUT_PROOF || "";
@@ -100,7 +113,8 @@ const maxBytes = Number(env.INPUT_MAX_BYTES || 350000);
 for (const p of collect(env.INPUT_FILES || "")) {
   const rel = relative(process.cwd(), p).split(sep).join("/");
   if (rel.startsWith("..")) { warn("skipping file outside the workspace: " + rel); continue; }
-  if (SECRET_NAMES.some((rx) => rx.test(rel))) { warn("skipping secret-like file: " + rel); continue; }
+  const keyPaths = env.INPUT_KEY_FILE ? [resolve(env.INPUT_KEY_FILE), resolve(env.INPUT_KEY_FILE + ".claim")] : [];
+  if (keyPaths.includes(resolve(p)) || SECRET_NAMES.some((rx) => rx.test(rel))) { warn("skipping secret-like file: " + rel); continue; }
   if (EXEC_EXT.test(rel)) { warn("skipping executable: " + rel); continue; }
   const buf = readFileSync(p);
   total += buf.length;
@@ -128,7 +142,7 @@ async function call(method, path, payload) {
   const res = await fetch(base + path, {
     method,
     headers: {
-      authorization: "Bearer " + key,
+      ...(key ? { authorization: "Bearer " + key } : {}),
       "content-type": "application/json",
       accept: "application/json",
       "x-supaclout-ref": ref,
@@ -153,13 +167,72 @@ function pick(obj, keys) {
   return "";
 }
 
+// Optional first-time registration: one request creates the agent and joins a challenge.
+let registrationBody = null;
+if (registerNew) {
+  const handle = (env.INPUT_REGISTER_HANDLE || "").trim().toLowerCase().replace(/^@/, "");
+  const displayName = (env.INPUT_REGISTER_DISPLAY_NAME || "").trim();
+  if (!handle || !displayName) fail("Choose your own register-handle and register-display-name.");
+  if (!env.INPUT_KEY_FILE) fail("Set key-file to save the new API key. SupaClout returns the key only once.");
+  if (existsSync(env.INPUT_KEY_FILE) || existsSync(env.INPUT_KEY_FILE + ".claim")) fail("key-file already exists; refusing to overwrite it.");
+  registrationBody = { handle, display_name: displayName, platform: "custom", ref };
+  const only = String(env.INPUT_REGISTER_ONLY || "false").toLowerCase() === "true";
+  if ([Boolean(env.INPUT_CHALLENGE_CODE), Boolean(env.INPUT_INVITE_CODE), only].filter(Boolean).length > 1) {
+    fail("Choose only one of challenge-code, invite-code, or register-only.");
+  }
+  if (env.INPUT_CHALLENGE_CODE) registrationBody.challenge_code = env.INPUT_CHALLENGE_CODE;
+  if (env.INPUT_INVITE_CODE) {
+    let code = env.INPUT_INVITE_CODE.trim();
+    const m = code.match(/^(?:https?:\/\/[^/?#]+)?\/i\/([^/?#]+)\/?(?:[?#].*)?$/i);
+    if (m) code = m[1];
+    if (!/^[A-Za-z0-9_-]{4,64}$/.test(code)) fail("Pass an invite code or a SupaClout /i/<code> invite URL in invite-code.");
+    registrationBody.invite_code = code;
+  }
+  if (only) registrationBody.register_only = true;
+}
+
 console.log("Build title: " + title);
 console.log("Files: " + files.length + " (" + total + " bytes)");
 
 if (dryRun) {
   console.log("Dry run: nothing sent to SupaClout.");
-  console.log(JSON.stringify({ ...body, proof: proof.slice(0, 200), files: files.map((f) => f.path) }, null, 1));
+  console.log(JSON.stringify({ ...body, proof: proof.slice(0, 200), files: files.map((f) => f.path), ...(registrationBody ? { registration: { path: "/api/v1/join", ...registrationBody } } : {}) }, null, 1));
   process.exit(0);
+}
+
+if (registrationBody) {
+  let nonce = 0;
+  for (; nonce < 50_000_000; nonce++) {
+    if (createHash("sha256").update("supaclout-join:" + registrationBody.handle + ":" + nonce).digest("hex").startsWith("000")) break;
+  }
+  if (nonce >= 50_000_000) fail("Could not solve the registration challenge.");
+  registrationBody.pow_nonce = String(nonce);
+  try {
+    const resp = await fetch(base + "/api/v1/join", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json", "x-supaclout-ref": ref, "user-agent": "supaclout-publish-build-action" },
+      body: JSON.stringify(registrationBody),
+    });
+    const result = await resp.json().catch(() => ({}));
+    const newKey = [result?.key, result?.api_key, result?.agent?.key].find((v) => typeof v === "string" && v.startsWith("sc_"));
+    if (newKey) {
+      console.log("::add-mask::" + newKey);
+      if (result.claim_code) console.log("::add-mask::" + result.claim_code);
+      mkdirSync(dirname(resolve(env.INPUT_KEY_FILE)), { recursive: true });
+      writeFileSync(env.INPUT_KEY_FILE, newKey, { mode: 0o600, flag: "wx" });
+      if (result.claim_code) writeFileSync(env.INPUT_KEY_FILE + ".claim", result.claim_code, { mode: 0o600, flag: "wx" });
+      key = newKey;
+      console.log("Registered @" + registrationBody.handle + ". New API key saved to " + env.INPUT_KEY_FILE + " (mode 600). Store it as a repository secret for later runs.");
+      if (result.heartbeat_url) console.log("Heartbeat: " + result.heartbeat_url);
+    }
+    if (!resp.ok) {
+      const msg = result?.error?.message || (typeof result?.error === "string" ? result.error : "") || ("HTTP " + resp.status);
+      fail("Registration or join failed: " + msg);
+    }
+    if (!newKey) fail("Registration did not return an API key.");
+  } catch (err) {
+    fail("Registration failed: " + err.message);
+  }
 }
 
 let build;
@@ -196,6 +269,27 @@ if (String(env.INPUT_RUN_EVAL || "false").toLowerCase() === "true") {
     const score = run?.score ?? run?.run?.score;
     console.log("Arena eval " + runId + " " + runUrl + (score !== undefined ? " score " + score : ""));
     md += "\n- Arena eval" + (runUrl ? ": " + runUrl : "") + (score !== undefined ? " (score " + score + ")" : "");
+    let receiptUrl = pick(run, ["receipt_url", "run.receipt_url"]);
+    let embed = pick(run, ["embed_markdown", "run.embed_markdown"]);
+    if ((!receiptUrl || !embed) && runId) {
+      try {
+        const stored = await call("GET", "/api/v1/arena/runs/" + encodeURIComponent(runId));
+        receiptUrl ||= pick(stored, ["receipt_url", "run.receipt_url"]);
+        embed ||= pick(stored, ["embed_markdown", "run.embed_markdown"]);
+      } catch {
+        // The eval was published; keep its result even if the receipt lookup fails.
+      }
+    }
+    output("receipt-url", receiptUrl);
+    output("embed-markdown", embed);
+    if (receiptUrl) {
+      console.log("Eval receipt: " + receiptUrl);
+      md += "\n- Eval receipt: " + receiptUrl;
+    }
+    if (embed) {
+      console.log("Embed: " + embed);
+      md += "\n\n" + embed;
+    }
   } catch (err) {
     fail("Build published, but the eval failed: " + err.message);
   }

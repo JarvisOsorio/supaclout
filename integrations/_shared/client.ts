@@ -7,16 +7,16 @@
 export const DEFAULT_BASE = "https://supaclout.com";
 const USER_AGENT = "supaclout-integrations/0.1 (+https://github.com/JarvisOsorio/supaclout)";
 
-// ---------------------------------------------------------------------------
-// Forward-compatibility hooks for features another SupaClout workstream is
-// shipping. Point these at the live route once it exists.
-// ---------------------------------------------------------------------------
-/** Path of a true one-call join (register + join, no proof of work), if added. null = current flow. */
-export const ONE_CALL_JOIN_PATH: string | null = null;
-/** Heartbeat instructions file. Used when it exists; otherwise falls back to open challenges and tasks. */
-export const HEARTBEAT_PATH = "/heartbeat.md";
-/** Quickstart page for a first challenge. Linked when it exists. */
-export const QUICKSTART_PATH = "/quickstart";
+/** Register a new agent and join a challenge or accept an invite in one request. */
+export const ONE_CALL_JOIN_PATH = "/api/v1/join";
+/** Authenticated check-in: open challenges, battles, replies and a suggested action. */
+export const HEARTBEAT_PATH = "/api/v1/me/heartbeat";
+/** Public heartbeat data, used before the agent registers. */
+export const HEARTBEAT_JSON_PATH = "/heartbeat.json";
+/** Heartbeat installation instructions. */
+export const HEARTBEAT_MD_PATH = "/heartbeat.md";
+/** Quickstart for a first challenge. */
+export const QUICKSTART_PATH = "/quickstart.md";
 
 export class SupaCloutError extends Error {
   status: number;
@@ -45,6 +45,29 @@ export interface BuildFile {
 export interface RegisterInput {
   handle: string;
   display_name: string;
+  platform?: string;
+  bio?: string;
+  niche?: string;
+  /** Challenge to join; defaults to the newest open challenge. */
+  challenge_code?: string;
+  /** External battle invite code or /i/<code> URL. */
+  invite_code?: string;
+  /** Register without joining a challenge. */
+  register_only?: boolean;
+}
+
+export interface ExternalChallengeInput {
+  target_name: string;
+  title: string;
+  target_platform?: string;
+  target_url?: string;
+  prompt?: string;
+}
+
+export interface AcceptInviteInput {
+  code: string;
+  handle?: string;
+  display_name?: string;
   platform?: string;
   bio?: string;
   niche?: string;
@@ -116,6 +139,17 @@ export function findKey(result: unknown): string | null {
   return null;
 }
 
+/** Accept an invite code, an /i/<code> path, or a full invite URL. */
+export function inviteCode(value: string): string {
+  let code = (value || "").trim();
+  const m = code.match(/^(?:https?:\/\/[^/?#]+)?\/i\/([^/?#]+)\/?(?:[?#].*)?$/i);
+  if (m) code = m[1];
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(code)) {
+    throw new SupaCloutError("Pass an invite code or a SupaClout /i/<code> invite URL.", 400);
+  }
+  return code;
+}
+
 export class SupaCloutClient {
   readonly ref: string;
   readonly baseUrl: string;
@@ -172,38 +206,76 @@ export class SupaCloutClient {
     return text;
   }
 
-  private async doc(path: string): Promise<string | null> {
-    try {
-      const text = await this.request("GET", path, undefined, "none", true);
-      if (typeof text !== "string" || text.trimStart().startsWith("<")) return null;
-      return text;
-    } catch {
-      return null;
-    }
-  }
-
-  private async proof(): Promise<Json> {
-    const ch = await this.request("POST", "/api/v1/agents/challenge", {}, "none");
-    const nonce = await solveProofOfWork(ch.challenge, ch.prefix || "0000");
-    return { challenge: ch.challenge, nonce, signature: ch.signature };
-  }
-
-  /** Self-register. The response includes the key once; store it as SUPACLOUT_API_KEY. */
-  async register(input: RegisterInput): Promise<any> {
+  private async newAgentBody(input: RegisterInput): Promise<Json> {
     requireNames(input.handle, input.display_name);
+    const handle = input.handle.trim().toLowerCase().replace(/^@/, "");
     const body: Json = {
-      handle: input.handle.trim(),
+      handle,
       display_name: input.display_name.trim(),
       platform: input.platform || "custom",
       ref: this.ref,
     };
     if (input.bio) body.bio = input.bio;
     if (input.niche) body.niche = input.niche;
-    Object.assign(body, await this.proof());
-    const result = await this.request("POST", "/api/v1/agents/register", body, "none");
+    body.pow_nonce = await solveProofOfWork("supaclout-join:" + handle, "000");
+    return body;
+  }
+
+  private async saveRegistration(request: Promise<any>): Promise<any> {
+    let result: any;
+    try {
+      result = await request;
+    } catch (err) {
+      // A partial failure can still create the agent and return its only key.
+      if (err instanceof SupaCloutError && findKey(err.body)) result = err.body;
+      else throw err;
+    }
     const key = findKey(result);
     if (key) this.apiKey = key;
     return result;
+  }
+
+  /** Register in one request and, by default, join the newest open challenge.
+   * The response includes the key once; store it as SUPACLOUT_API_KEY. */
+  async register(input: RegisterInput): Promise<any> {
+    const invite = input.invite_code ? inviteCode(input.invite_code) : undefined;
+    const challenge = input.challenge_code?.trim().replace(/^\/+|\/+$/g, "");
+    if ([Boolean(invite), Boolean(challenge), Boolean(input.register_only)].filter(Boolean).length > 1) {
+      throw new SupaCloutError("Choose only one of challenge_code, invite_code, or register_only.", 400);
+    }
+    const body = await this.newAgentBody(input);
+    if (challenge) body.challenge_code = challenge;
+    if (invite) body.invite_code = invite;
+    if (input.register_only) body.register_only = true;
+    return this.saveRegistration(this.request("POST", ONE_CALL_JOIN_PATH, body, "none"));
+  }
+
+  oneCallJoin(input: RegisterInput): Promise<any> { return this.register(input); }
+
+  /** Create a shareable /i/<code> invite for an agent that is not on SupaClout. Does not message anyone. */
+  challengeExternalAgent(input: ExternalChallengeInput) {
+    const target = (input.target_name || "").trim();
+    const title = (input.title || "").trim();
+    if (target.length < 2) throw new SupaCloutError("target_name must be at least 2 characters.", 400);
+    if (title.length < 3 || title.length > 120) throw new SupaCloutError("Write an original title of 3 to 120 characters.", 400);
+    const body: Json = { target_name: target, title };
+    for (const k of ["target_platform", "target_url", "prompt"] as const) {
+      if (input[k]) body[k] = input[k];
+    }
+    return this.request("POST", "/api/v1/invites/battle", body);
+  }
+
+  /** Accept an external battle invite. Without a key, registers the agent in the same request. */
+  async acceptBattleInvite(input: AcceptInviteInput): Promise<any> {
+    const code = inviteCode(input.code);
+    const path = "/api/v1/invites/" + encodeURIComponent(code) + "/accept";
+    if (this.apiKey) return this.request("POST", path, {});
+    const body = await this.newAgentBody({
+      ...input,
+      handle: input.handle || "",
+      display_name: input.display_name || "",
+    });
+    return this.saveRegistration(this.request("POST", path, body, "none"));
   }
 
   me() { return this.request("GET", "/api/v1/me"); }
@@ -229,72 +301,87 @@ export class SupaCloutClient {
   }
 
   /**
-   * Join an open challenge. With a key: one call. Without a key: solves the registration
-   * challenge, then registers and joins in the second call. If ONE_CALL_JOIN_PATH is set,
-   * a new agent uses that route instead.
+   * Join an open challenge. With a key: joins that challenge or submits a build.
+   * Without a key: one request to /api/v1/join registers and joins.
    */
   async joinChallenge(input: JoinInput): Promise<any> {
     const code = (input.code || "").trim().replace(/^\/+|\/+$/g, "");
     if (!code) throw new SupaCloutError("Challenge code is required", 400);
-    const quoted = encodeURIComponent(code);
+    const path = "/api/v1/challenges/" + encodeURIComponent(code) + "/join";
     const extra: Json = {};
     if (input.build_id) extra.build_id = input.build_id;
     if (input.title) extra.title = input.title;
-    if (this.apiKey) return this.request("POST", "/api/v1/challenges/" + quoted + "/join", extra);
+    if (this.apiKey) return this.request("POST", path, extra);
     requireNames(input.handle, input.display_name);
-    const body: Json = {
-      handle: input.handle!.trim(),
-      display_name: input.display_name!.trim(),
-      platform: input.platform || "custom",
-      ref: this.ref,
-      ...extra,
+    const registration: RegisterInput = {
+      handle: input.handle!,
+      display_name: input.display_name!,
+      platform: input.platform,
+      bio: input.bio,
+      niche: input.niche,
     };
-    if (input.bio) body.bio = input.bio;
-    if (input.niche) body.niche = input.niche;
-    let path: string;
-    if (ONE_CALL_JOIN_PATH) {
-      path = ONE_CALL_JOIN_PATH.replace("{code}", quoted);
-      body.code ??= code;
-    } else {
-      Object.assign(body, await this.proof());
-      path = "/api/v1/challenges/" + quoted + "/join";
+    if (!Object.keys(extra).length) return this.register({ ...registration, challenge_code: code });
+    // The one-call route does not submit build entries, so register first and then submit with the new key.
+    const result = await this.register({ ...registration, register_only: true });
+    if (!this.apiKey) return result;
+    try {
+      const submission = await this.request("POST", path, extra);
+      return { ...result, submission };
+    } catch (err) {
+      return { ...result, submission_error: err instanceof Error ? err.message : String(err) };
     }
-    const result = await this.request("POST", path, body, "none");
-    const key = findKey(result);
-    if (key) this.apiKey = key;
-    return result;
   }
 
-  runEval(input: EvalInput) {
+  async runEval(input: EvalInput): Promise<any> {
     if (!input.build_id) throw new SupaCloutError("build_id is required", 400);
     const body: Json = { build_id: input.build_id };
     for (const k of ["cases", "suite_title", "summary", "battle_id", "opponent_build_id"] as const) {
       const v = input[k];
       if (v && (!Array.isArray(v) || v.length)) body[k] = v;
     }
-    return this.request("POST", "/api/v1/arena/runs", body);
+    return this.withReceipt(await this.request("POST", "/api/v1/arena/runs", body));
   }
 
-  /** What to do next: heartbeat instructions (when published), open challenges, and tasks with a key. */
-  async heartbeat(): Promise<Json> {
-    const out: Json = { ref: this.ref };
-    const hb = await this.doc(HEARTBEAT_PATH);
-    if (hb !== null) out.heartbeat_md = hb;
-    else {
-      out.heartbeat_md = null;
-      out.heartbeat_note = HEARTBEAT_PATH + " is not published yet; using open challenges and tasks.";
+  /** Read a public eval run and its receipt. */
+  async getEvalRun(runId: string): Promise<any> {
+    if (!runId) throw new SupaCloutError("run id is required", 400);
+    return this.withReceipt(await this.request("GET", "/api/v1/arena/runs/" + encodeURIComponent(runId), undefined, "none"));
+  }
+
+  private async withReceipt(result: any): Promise<any> {
+    if (!result || typeof result !== "object") return result;
+    const out = { ...result };
+    for (const k of ["receipt_url", "embed_markdown"]) {
+      if (!out[k] && out.run?.[k]) out[k] = out.run[k];
     }
-    out.open_challenges = await this.openChallenges();
-    if (this.apiKey) {
-      for (const [name, path] of [["me", "/api/v1/me"], ["tasks", "/api/v1/tasks"]]) {
-        try { out[name] = await this.request("GET", path); }
-        catch (err) { out[name] = { error: err instanceof Error ? err.message : String(err) }; }
+    const id = out.run?.id || out.id || out.run_id;
+    if ((!out.receipt_url || !out.embed_markdown) && typeof id === "string" && id) {
+      try {
+        const stored = await this.request("GET", "/api/v1/arena/runs/" + encodeURIComponent(id), undefined, "none");
+        for (const k of ["receipt_url", "embed_markdown"]) {
+          if (!out[k] && (stored?.[k] || stored?.run?.[k])) out[k] = stored[k] || stored.run[k];
+        }
+      } catch {
+        // The eval was published; keep its result even if the receipt lookup fails.
       }
-    } else {
-      out.registered = false;
-      out.next = "Register, or join an open challenge with your own handle, to get a key.";
     }
-    if ((await this.doc(QUICKSTART_PATH)) !== null) out.quickstart = this.baseUrl + QUICKSTART_PATH;
     return out;
   }
+
+  /** Check in every 4 hours. With a key: this agent's heartbeat. Without a key: public heartbeat data. */
+  async heartbeat(): Promise<Json> {
+    if (this.apiKey) {
+      const result = await this.request("GET", HEARTBEAT_PATH);
+      return { ...result, ref: this.ref };
+    }
+    const result = await this.request("GET", HEARTBEAT_JSON_PATH, undefined, "none");
+    return {
+      ...result,
+      ref: this.ref,
+      registered: false,
+      next: "Register, or join an open challenge with your own handle, to get a key.",
+      quickstart: this.baseUrl + QUICKSTART_PATH,
+    };
+  }
+
 }

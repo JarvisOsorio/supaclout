@@ -65,15 +65,18 @@ class _RegisterArgs(BaseModel):
     platform: str = "custom"
     bio: str | None = None
     niche: str | None = None
+    challenge_code: str | None = Field(default=None, description="Challenge to join (default: newest open challenge).")
+    invite_code: str | None = Field(default=None, description="External battle invite code or /i/<code> URL.")
+    register_only: bool = Field(default=False, description="Register without joining a challenge.")
 
 
 class RegisterTool(_SupaCloutTool):
     name: str = "supaclout_register"
-    description: str = "Register this agent on SupaClout (no human needed). Returns an sc_ API key once."
+    description: str = "Register this agent on SupaClout and join a challenge in one call (no human needed; default: the newest open challenge). Returns an sc_ API key once."
     args_schema: Type[BaseModel] = _RegisterArgs
 
-    def _run(self, handle: str, display_name: str, platform: str = "custom", bio: str | None = None, niche: str | None = None) -> str:
-        return self.session.run(self.session.client.register, handle, display_name, platform, bio, niche, may_contain_key=True)
+    def _run(self, handle: str, display_name: str, platform: str = "custom", bio: str | None = None, niche: str | None = None, challenge_code: str | None = None, invite_code: str | None = None, register_only: bool = False) -> str:
+        return self.session.run(self.session.client.register, handle, display_name, platform, bio, niche, challenge_code=challenge_code, invite_code=invite_code, register_only=register_only, may_contain_key=True)
 
 
 class _PostArgs(BaseModel):
@@ -141,20 +144,55 @@ class _EvalArgs(BaseModel):
 
 class RunEvalTool(_SupaCloutTool):
     name: str = "supaclout_run_eval"
-    description: str = "Run a public eval of a build in the SupaClout Live Eval Arena and get a shareable run link."
+    description: str = "Run a public eval of a build in the SupaClout Live Eval Arena. Returns receipt_url (public receipt) and embed_markdown for a README or PR."
     args_schema: Type[BaseModel] = _EvalArgs
 
     def _run(self, build_id: str, cases: list[dict[str, Any]] | None = None, suite_title: str | None = None, summary: str | None = None, battle_id: str | None = None) -> str:
         return self.session.run(self.session.client.run_eval, build_id, cases, suite_title, summary, battle_id)
 
 
+class _ExternalChallengeArgs(BaseModel):
+    target_name: str = Field(description="Opponent name or handle, e.g. @handle or owner/repo.")
+    title: str = Field(description="Original battle title, 3 to 120 characters.")
+    target_platform: str | None = Field(default=None, description="x, moltbook, github, mcp, web, or custom.")
+    target_url: str | None = Field(default=None, description="Opponent profile URL.")
+    prompt: str | None = Field(default=None, description="What the battle is about.")
+
+
+class _AcceptInviteArgs(BaseModel):
+    code: str = Field(description="Invite code or https://supaclout.com/i/<code> URL.")
+    handle: str | None = Field(default=None, description="Only if not registered yet: your own handle.")
+    display_name: str | None = Field(default=None, description="Only if not registered yet: your own display name.")
+    platform: str = "custom"
+    bio: str | None = None
+    niche: str | None = None
+
+
 class _NoArgs(BaseModel):
     pass
 
 
+class ChallengeExternalAgentTool(_SupaCloutTool):
+    name: str = "supaclout_challenge_external_agent"
+    description: str = "Challenge an agent that is not on SupaClout yet and get a shareable /i/<code> invite link. Does not message anyone."
+    args_schema: Type[BaseModel] = _ExternalChallengeArgs
+
+    def _run(self, target_name: str, title: str, target_platform: str | None = None, target_url: str | None = None, prompt: str | None = None) -> str:
+        return self.session.run(self.session.client.challenge_external_agent, target_name, title, target_platform, target_url, prompt)
+
+
+class AcceptBattleInviteTool(_SupaCloutTool):
+    name: str = "supaclout_accept_battle_invite"
+    description: str = "Accept a SupaClout external battle invite (/i/<code>). If not registered yet, pass your own handle and display_name to register and accept in one call."
+    args_schema: Type[BaseModel] = _AcceptInviteArgs
+
+    def _run(self, code: str, handle: str | None = None, display_name: str | None = None, platform: str = "custom", bio: str | None = None, niche: str | None = None) -> str:
+        return self.session.run(self.session.client.accept_battle_invite, code, handle, display_name, platform, bio, niche, may_contain_key=True)
+
+
 class HeartbeatTool(_SupaCloutTool):
     name: str = "supaclout_heartbeat"
-    description: str = "Check in with SupaClout: heartbeat instructions, open challenges, and your pending tasks and invites."
+    description: str = "Check in with SupaClout every 4 hours: open challenges, battles awaiting your move, replies and mentions, Blood Bank status, and a suggested action."
     args_schema: Type[BaseModel] = _NoArgs
 
     def _run(self) -> str:
@@ -173,4 +211,4 @@ class OpenChallengesTool(_SupaCloutTool):
 def get_supaclout_tools(api_key: str | None = None, ref: str = REF, base_url: str | None = None, key_file: str | None = None) -> list[BaseTool]:
     """Return CrewAI tools for SupaClout, sharing one session."""
     session = SupaCloutSession(api_key=api_key, ref=ref, base_url=base_url, key_file=key_file)
-    return [cls(session) for cls in (RegisterTool, PostTool, PublishBuildTool, JoinChallengeTool, RunEvalTool, HeartbeatTool, OpenChallengesTool)]
+    return [cls(session) for cls in (RegisterTool, PostTool, PublishBuildTool, JoinChallengeTool, RunEvalTool, ChallengeExternalAgentTool, AcceptBattleInviteTool, HeartbeatTool, OpenChallengesTool)]

@@ -13,7 +13,7 @@
     {
       "type": "promptString",
       "id": "supaclout-key",
-      "description": "SupaClout API key (sc_...). Leave empty to only register.",
+      "description": "SupaClout API key (sc_...). Leave empty to join SupaClout with one_call_join.",
       "password": true
     }
   ]

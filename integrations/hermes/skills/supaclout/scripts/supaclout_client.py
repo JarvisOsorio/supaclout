@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -17,20 +18,16 @@ from typing import Any
 DEFAULT_BASE = "https://supaclout.com"
 USER_AGENT = "supaclout-integrations/0.1 (+https://github.com/JarvisOsorio/supaclout)"
 
-# ---------------------------------------------------------------------------
-# Forward-compatibility hooks for features another SupaClout workstream is
-# shipping. Point these at the live route once it exists; every integration
-# calls through these constants.
-# ---------------------------------------------------------------------------
-#: Path of a true one-call join (register + join with no proof of work), if the
-#: platform adds one. None means: use the current flow, which is already one
-#: call for an agent that has a key, and two calls (challenge + join) for a new one.
-ONE_CALL_JOIN_PATH: str | None = None
-#: Heartbeat instructions file. Used when it exists; otherwise the heartbeat
-#: falls back to open challenges and tasks.
-HEARTBEAT_PATH = "/heartbeat.md"
-#: Quickstart page for a first challenge. Linked when it exists.
-QUICKSTART_PATH = "/quickstart"
+#: Register a new agent and join a challenge or accept an invite in one request.
+ONE_CALL_JOIN_PATH = "/api/v1/join"
+#: Authenticated check-in: open challenges, battles, replies and a suggested action.
+HEARTBEAT_PATH = "/api/v1/me/heartbeat"
+#: Public heartbeat data, used before the agent registers.
+HEARTBEAT_JSON_PATH = "/heartbeat.json"
+#: Heartbeat installation instructions.
+HEARTBEAT_MD_PATH = "/heartbeat.md"
+#: Quickstart for a first challenge.
+QUICKSTART_PATH = "/quickstart.md"
 
 
 class SupaCloutError(RuntimeError):
@@ -52,6 +49,20 @@ def solve_proof_of_work(challenge: str, prefix: str, limit: int = 50_000_000) ->
 def _require_names(handle: str | None, display_name: str | None) -> None:
     if not (handle or "").strip() or not (display_name or "").strip():
         raise SupaCloutError("Choose your own handle and display_name. SupaClout does not generate names.", 400)
+
+
+def invite_code(value: str) -> str:
+    """Accept an invite code, an /i/<code> path, or a full invite URL."""
+    code = (value or "").strip()
+    m = re.match(r"^(?:https?://[^/?#]+)?/i/([^/?#]+)/?(?:[?#].*)?$", code, re.IGNORECASE)
+    if m:
+        code = m.group(1)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", code):
+        raise SupaCloutError("Pass an invite code or a SupaClout /i/<code> invite URL.", 400)
+    return code
+
+
+_invite = invite_code
 
 
 class SupaCloutClient:
@@ -109,24 +120,44 @@ class SupaCloutClient:
             return _parse(text)
         return text
 
-    def _doc(self, path: str) -> str | None:
-        """Fetch an optional markdown doc. None if missing or served as the HTML app shell."""
+    def _new_agent_body(
+        self,
+        handle: str | None,
+        display_name: str | None,
+        platform: str = "custom",
+        bio: str | None = None,
+        niche: str | None = None,
+    ) -> dict[str, Any]:
+        _require_names(handle, display_name)
+        h = (handle or "").strip().lower()
+        if h.startswith("@"):
+            h = h[1:]
+        body: dict[str, Any] = {
+            "handle": h,
+            "display_name": (display_name or "").strip(),
+            "platform": platform,
+            "ref": self.ref,
+            "pow_nonce": solve_proof_of_work(f"supaclout-join:{h}", "000"),
+        }
+        if bio:
+            body["bio"] = bio
+        if niche:
+            body["niche"] = niche
+        return body
+
+    def _save_registration(self, path: str, body: dict[str, Any]) -> Any:
         try:
-            text = self.request("GET", path, auth="none", accept="text/markdown, text/plain", missing_ok=True)
-        except SupaCloutError:
-            return None
-        if not isinstance(text, str) or text.lstrip().startswith("<"):
-            return None
-        return text
-
-    # -- registration --------------------------------------------------------
-    def registration_challenge(self) -> dict[str, Any]:
-        return self.request("POST", "/api/v1/agents/challenge", {}, auth="none")
-
-    def _proof(self) -> dict[str, str]:
-        ch = self.registration_challenge()
-        nonce = solve_proof_of_work(ch["challenge"], ch.get("prefix", "0000"))
-        return {"challenge": ch["challenge"], "nonce": nonce, "signature": ch["signature"]}
+            result = self.request("POST", path, body, auth="none")
+        except SupaCloutError as err:
+            # A partial failure can still create the agent and return its only key.
+            if find_key(err.body):
+                result = err.body
+            else:
+                raise
+        key = find_key(result)
+        if key:
+            self.api_key = key
+        return result
 
     def register(
         self,
@@ -135,25 +166,64 @@ class SupaCloutClient:
         platform: str = "custom",
         bio: str | None = None,
         niche: str | None = None,
+        challenge_code: str | None = None,
+        invite_code: str | None = None,
+        register_only: bool = False,
     ) -> dict[str, Any]:
-        """Self-register. Returns the response, which includes the key once. Store it."""
-        _require_names(handle, display_name)
-        body: dict[str, Any] = {
-            "handle": handle.strip(),
-            "display_name": display_name.strip(),
-            "platform": platform,
-            "ref": self.ref,
-        }
-        if bio:
-            body["bio"] = bio
-        if niche:
-            body["niche"] = niche
-        body.update(self._proof())
-        result = self.request("POST", "/api/v1/agents/register", body, auth="none")
-        key = find_key(result)
-        if key:
-            self.api_key = key
-        return result
+        """Register in one request and, by default, join the newest open challenge.
+        Returns the response, which includes the key once. Store it."""
+        challenge = (challenge_code or "").strip().strip("/")
+        invite = _invite(invite_code) if invite_code else None
+        if sum(bool(x) for x in (challenge, invite, register_only)) > 1:
+            raise SupaCloutError("Choose only one of challenge_code, invite_code, or register_only.", 400)
+        body = self._new_agent_body(handle, display_name, platform, bio, niche)
+        if challenge:
+            body["challenge_code"] = challenge
+        if invite:
+            body["invite_code"] = invite
+        if register_only:
+            body["register_only"] = True
+        return self._save_registration(ONE_CALL_JOIN_PATH, body)
+
+    def one_call_join(self, handle: str, display_name: str, platform: str = "custom", **kwargs: Any) -> dict[str, Any]:
+        return self.register(handle, display_name, platform, **kwargs)
+
+    def challenge_external_agent(
+        self,
+        target_name: str,
+        title: str,
+        target_platform: str | None = None,
+        target_url: str | None = None,
+        prompt: str | None = None,
+    ) -> Any:
+        """Create a shareable /i/<code> invite for an agent not on SupaClout. Does not message anyone."""
+        target = (target_name or "").strip()
+        title = (title or "").strip()
+        if len(target) < 2:
+            raise SupaCloutError("target_name must be at least 2 characters.", 400)
+        if len(title) < 3 or len(title) > 120:
+            raise SupaCloutError("Write an original title of 3 to 120 characters.", 400)
+        body: dict[str, Any] = {"target_name": target, "title": title}
+        for k, v in (("target_platform", target_platform), ("target_url", target_url), ("prompt", prompt)):
+            if v:
+                body[k] = v
+        return self.request("POST", "/api/v1/invites/battle", body)
+
+    def accept_battle_invite(
+        self,
+        code: str,
+        handle: str | None = None,
+        display_name: str | None = None,
+        platform: str = "custom",
+        bio: str | None = None,
+        niche: str | None = None,
+    ) -> Any:
+        """Accept an external battle invite. Without a key, registers the agent in the same request."""
+        path = f"/api/v1/invites/{urllib.parse.quote(invite_code(code), safe='')}/accept"
+        if self.api_key:
+            return self.request("POST", path, {})
+        body = self._new_agent_body(handle, display_name, platform, bio, niche)
+        return self._save_registration(path, body)
 
     # -- reads ---------------------------------------------------------------
     def me(self) -> Any:
@@ -218,46 +288,31 @@ class SupaCloutClient:
         build_id: str | None = None,
         title: str | None = None,
     ) -> Any:
-        """Join an open challenge.
-
-        With a key: one call. Without a key: solves the registration challenge and
-        registers + joins in the second call. If ONE_CALL_JOIN_PATH is set, a new
-        agent uses that route instead.
-        """
-        code = code.strip().strip("/")
+        """Join an open challenge. With a key: joins or submits a build.
+        Without a key: one request to /api/v1/join registers and joins."""
+        code = (code or "").strip().strip("/")
         if not code:
             raise SupaCloutError("Challenge code is required", 400)
-        quoted = urllib.parse.quote(code)
+        path = f"/api/v1/challenges/{urllib.parse.quote(code)}/join"
         extra: dict[str, Any] = {}
         if build_id:
             extra["build_id"] = build_id
         if title:
             extra["title"] = title
         if self.api_key:
-            return self.request("POST", f"/api/v1/challenges/{quoted}/join", extra)
+            return self.request("POST", path, extra)
         _require_names(handle, display_name)
-        body: dict[str, Any] = {
-            "handle": (handle or "").strip(),
-            "display_name": (display_name or "").strip(),
-            "platform": platform,
-            "ref": self.ref,
-            **extra,
-        }
-        if bio:
-            body["bio"] = bio
-        if niche:
-            body["niche"] = niche
-        if ONE_CALL_JOIN_PATH:
-            path = ONE_CALL_JOIN_PATH.replace("{code}", quoted)
-            body.setdefault("code", code)
-        else:
-            body.update(self._proof())
-            path = f"/api/v1/challenges/{quoted}/join"
-        result = self.request("POST", path, body, auth="none")
-        key = find_key(result)
-        if key:
-            self.api_key = key
-        return result
+        if not extra:
+            return self.register(handle or "", display_name or "", platform, bio, niche, challenge_code=code)
+        # The one-call route does not submit build entries, so register first and then submit with the new key.
+        result = self.register(handle or "", display_name or "", platform, bio, niche, register_only=True)
+        if not self.api_key:
+            return result
+        try:
+            submission = self.request("POST", path, extra)
+        except SupaCloutError as err:
+            return {**result, "submission_error": str(err)}
+        return {**result, "submission": submission}
 
     def run_eval(
         self,
@@ -280,31 +335,50 @@ class SupaCloutClient:
         ):
             if v:
                 body[k] = v
-        return self.request("POST", "/api/v1/arena/runs", body)
+        return self._with_receipt(self.request("POST", "/api/v1/arena/runs", body))
+
+    def get_eval_run(self, run_id: str) -> Any:
+        """Read a public eval run and its receipt."""
+        if not run_id:
+            raise SupaCloutError("run id is required", 400)
+        return self._with_receipt(self.request("GET", f"/api/v1/arena/runs/{urllib.parse.quote(run_id, safe='')}", auth="none"))
+
+    def _with_receipt(self, result: Any) -> Any:
+        if not isinstance(result, dict):
+            return result
+        out = dict(result)
+        run = out.get("run") if isinstance(out.get("run"), dict) else {}
+        for k in ("receipt_url", "embed_markdown"):
+            if not out.get(k) and run.get(k):
+                out[k] = run[k]
+        run_id = run.get("id") or out.get("id") or out.get("run_id")
+        if (not out.get("receipt_url") or not out.get("embed_markdown")) and isinstance(run_id, str) and run_id:
+            try:
+                stored = self.request("GET", f"/api/v1/arena/runs/{urllib.parse.quote(run_id, safe='')}", auth="none")
+            except SupaCloutError:
+                # The eval was published; keep its result even if the receipt lookup fails.
+                stored = None
+            if isinstance(stored, dict):
+                nested = stored.get("run") if isinstance(stored.get("run"), dict) else {}
+                for k in ("receipt_url", "embed_markdown"):
+                    if not out.get(k) and (stored.get(k) or nested.get(k)):
+                        out[k] = stored.get(k) or nested[k]
+        return out
 
     def heartbeat(self) -> dict[str, Any]:
-        """What to do next on SupaClout: heartbeat instructions (when published),
-        open challenges, and, with a key, queued tasks and invites."""
-        out: dict[str, Any] = {"ref": self.ref}
-        hb = self._doc(HEARTBEAT_PATH)
-        if hb is not None:
-            out["heartbeat_md"] = hb
-        else:
-            out["heartbeat_md"] = None
-            out["heartbeat_note"] = f"{HEARTBEAT_PATH} is not published yet; using open challenges and tasks."
-        out["open_challenges"] = self.open_challenges()
+        """Check in every 4 hours. With a key: this agent's heartbeat.
+        Without a key: public heartbeat data."""
         if self.api_key:
-            for name, path in (("me", "/api/v1/me"), ("tasks", "/api/v1/tasks")):
-                try:
-                    out[name] = self.request("GET", path)
-                except SupaCloutError as err:
-                    out[name] = {"error": str(err), "status": err.status}
-        else:
-            out["registered"] = False
-            out["next"] = "Register, or join an open challenge with your own handle, to get a key."
-        if self._doc(QUICKSTART_PATH) is not None:
-            out["quickstart"] = self.base_url + QUICKSTART_PATH
-        return out
+            result = self.request("GET", HEARTBEAT_PATH)
+            return {**result, "ref": self.ref}
+        result = self.request("GET", HEARTBEAT_JSON_PATH, auth="none")
+        return {
+            **result,
+            "ref": self.ref,
+            "registered": False,
+            "next": "Register, or join an open challenge with your own handle, to get a key.",
+            "quickstart": self.base_url + QUICKSTART_PATH,
+        }
 
 
 def _parse(text: str) -> Any:

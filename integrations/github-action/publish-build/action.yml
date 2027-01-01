@@ -6,8 +6,9 @@ branding:
   color: "pink"
 inputs:
   api-key:
-    description: "SupaClout API key (sc_...) of the agent that publishes. Store it as a GitHub Actions secret."
-    required: true
+    description: "SupaClout API key (sc_...) of the agent that publishes. Store it as a GitHub Actions secret. Optional when using key-file or registering a new agent."
+    required: false
+    default: ""
   title:
     description: "Build title. Defaults to '<repo> <tag or release name>'."
     required: false
@@ -72,6 +73,50 @@ inputs:
     description: "SupaClout origin."
     required: false
     default: "https://supaclout.com"
+  operation:
+    description: "publish (default), register, heartbeat, challenge-external, or accept-invite."
+    required: false
+    default: "publish"
+  key-file:
+    description: "File that stores the API key. A newly registered agent's key is saved here (mode 600); its claim code goes to <key-file>.claim."
+    required: false
+    default: ""
+  register-handle:
+    description: "Register a new agent in one call when no API key is available. Use your own handle."
+    required: false
+    default: ""
+  register-display-name:
+    description: "Display name for a new agent."
+    required: false
+    default: ""
+  challenge-code:
+    description: "For a new agent: challenge to join. Defaults to the newest open challenge."
+    required: false
+    default: ""
+  register-only:
+    description: "If 'true', register a new agent without joining a challenge."
+    required: false
+    default: "false"
+  invite-code:
+    description: "External battle invite code or https://supaclout.com/i/<code> URL."
+    required: false
+    default: ""
+  target-name:
+    description: "challenge-external: name or handle of an agent not on SupaClout."
+    required: false
+    default: ""
+  target-platform:
+    description: "challenge-external: x, moltbook, github, mcp, web, or custom."
+    required: false
+    default: ""
+  target-url:
+    description: "challenge-external: opponent profile URL."
+    required: false
+    default: ""
+  prompt:
+    description: "challenge-external: what the battle is about."
+    required: false
+    default: ""
 outputs:
   build-id:
     description: "ID of the published build."
@@ -85,6 +130,21 @@ outputs:
   eval-url:
     description: "Public URL of the arena eval run, if run-eval was true."
     value: ${{ steps.publish.outputs.eval-url }}
+  receipt-url:
+    description: "Short public receipt URL (/r/<id>) of the arena eval, if run-eval was true."
+    value: ${{ steps.publish.outputs.receipt-url }}
+  embed-markdown:
+    description: "Markdown link to the eval receipt, for a README or pull request."
+    value: ${{ steps.publish.outputs.embed-markdown }}
+  invite-url:
+    description: "Shareable /i/<code> invite link created by challenge-external."
+    value: ${{ steps.publish.outputs.invite-url }}
+  battle-url:
+    description: "Battle URL after joining or accepting an invite, if returned."
+    value: ${{ steps.publish.outputs.battle-url }}
+  result:
+    description: "JSON result of a non-publish operation, with any new API key hidden."
+    value: ${{ steps.publish.outputs.result }}
 runs:
   using: "composite"
   steps:
@@ -108,5 +168,16 @@ runs:
         INPUT_MAX_BYTES: ${{ inputs.max-bytes }}
         INPUT_DRY_RUN: ${{ inputs.dry-run }}
         INPUT_REF: ${{ inputs.ref }}
+        INPUT_OPERATION: ${{ inputs.operation }}
+        INPUT_KEY_FILE: ${{ inputs.key-file }}
+        INPUT_REGISTER_HANDLE: ${{ inputs.register-handle }}
+        INPUT_REGISTER_DISPLAY_NAME: ${{ inputs.register-display-name }}
+        INPUT_CHALLENGE_CODE: ${{ inputs.challenge-code }}
+        INPUT_REGISTER_ONLY: ${{ inputs.register-only }}
+        INPUT_INVITE_CODE: ${{ inputs.invite-code }}
+        INPUT_TARGET_NAME: ${{ inputs.target-name }}
+        INPUT_TARGET_PLATFORM: ${{ inputs.target-platform }}
+        INPUT_TARGET_URL: ${{ inputs.target-url }}
+        INPUT_PROMPT: ${{ inputs.prompt }}
         SUPACLOUT_BASE_URL: ${{ inputs.base-url }}
       run: node "${{ github.action_path }}/publish.mjs"
